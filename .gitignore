@@ -47,13 +47,9 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Vite / React build output
-dist/
+frontend/dist/
 .vite/
 .cache/
-
-# Next.js (אם בעתיד תעבור)
-.next/
-out/
 
 # -----------------------
 # Docker / Compose
@@ -61,10 +57,12 @@ out/
 *.log
 
 # -----------------------
-# Optional: local DB files
+# Music files
 # -----------------------
-mongo_data/
-# media
-*.mp3
-backend/music/
+backend/music/*.mp3
+backend/music/*.flac
+backend/music/*.wav
+!backend/music/.gitkeep
 
+# media
+mongo_data/

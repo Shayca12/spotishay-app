@@ -1,0 +1,80 @@
+stages:
+  - test
+  - build
+  - push
+  - deploy
+
+variables:
+  DOCKER_REGISTRY: docker.io
+  DOCKER_IMAGE_BACKEND: $DOCKER_REGISTRY/$DOCKER_HUB_USER/spotishay-backend
+  DOCKER_IMAGE_FRONTEND: $DOCKER_REGISTRY/$DOCKER_HUB_USER/spotishay-frontend
+
+test:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - cd backend
+    - pip install -r requirements.txt
+    - pytest tests/ -v
+  only:
+    - main
+    - merge_requests
+
+build-backend:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker build -t $DOCKER_IMAGE_BACKEND:$CI_COMMIT_SHORT_SHA ./backend
+    - docker build -t $DOCKER_IMAGE_BACKEND:latest ./backend
+  only:
+    - main
+
+build-frontend:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker build -t $DOCKER_IMAGE_FRONTEND:$CI_COMMIT_SHORT_SHA ./frontend
+    - docker build -t $DOCKER_IMAGE_FRONTEND:latest ./frontend
+  only:
+    - main
+
+push-backend:
+  stage: push
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - echo "$DOCKER_HUB_PASSWORD" | docker login -u "$DOCKER_HUB_USER" --password-stdin
+    - docker push $DOCKER_IMAGE_BACKEND:$CI_COMMIT_SHORT_SHA
+    - docker push $DOCKER_IMAGE_BACKEND:latest
+  only:
+    - main
+
+push-frontend:
+  stage: push
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - echo "$DOCKER_HUB_PASSWORD" | docker login -u "$DOCKER_HUB_USER" --password-stdin
+    - docker push $DOCKER_IMAGE_FRONTEND:$CI_COMMIT_SHORT_SHA
+    - docker push $DOCKER_IMAGE_FRONTEND:latest
+  only:
+    - main
+
+deploy:
+  stage: deploy
+  image: alpine/helm:latest
+  script:
+    - helm upgrade --install spotishay ./helm/spotishay
+      --set backend.image=$DOCKER_IMAGE_BACKEND
+      --set backend.tag=$CI_COMMIT_SHORT_SHA
+      --set frontend.image=$DOCKER_IMAGE_FRONTEND
+      --set frontend.tag=$CI_COMMIT_SHORT_SHA
+  when: manual
+  only:
+    - main
