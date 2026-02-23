@@ -1,16 +1,17 @@
-FROM node:20
+# Stage 1 – build
+FROM node:20 AS build
 
 WORKDIR /app
-
 COPY package.json package-lock.json ./
 RUN npm ci
-
 COPY . .
-
-# Run vite directly via node to avoid shebang issue
 RUN node node_modules/vite/bin/vite.js build
 
-RUN npm install -g serve
+# Stage 2 – nginx
+FROM nginx:alpine
 
-EXPOSE 3000
-CMD ["serve", "-s", "dist", "-l", "3000"]
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
