@@ -1,0 +1,66 @@
+# -----------------------
+# OS / Editor
+# -----------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# -----------------------
+# Secrets / Env
+# -----------------------
+.env
+.env.*
+!.env.example
+
+# -----------------------
+# Python
+# -----------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# venv
+.venv/
+venv/
+ENV/
+
+# -----------------------
+# Node / Frontend
+# -----------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Vite / React build output
+dist/
+.vite/
+.cache/
+
+# Next.js (אם בעתיד תעבור)
+.next/
+out/
+
+# -----------------------
+# Docker / Compose
+# -----------------------
+*.log
+
+# -----------------------
+# Optional: local DB files
+# -----------------------
+mongo_data/
