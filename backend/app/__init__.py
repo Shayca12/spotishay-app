@@ -22,10 +22,12 @@ def create_app(config=None):
     from app.routes.auth import auth_bp
     from app.routes.songs import songs_bp
     from app.routes.playlists import playlists_bp
+    from app.routes.health import health_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(songs_bp)
     app.register_blueprint(playlists_bp)
+    app.register_blueprint(health_bp)
 
     @app.teardown_appcontext
     def shutdown(exception=None):
