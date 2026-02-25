@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: spotishay-backend
+spec:
+  selector:
+    app: spotishay-backend
+  ports:
+    - port: 5000
+      targetPort: 5000
+  type: ClusterIP

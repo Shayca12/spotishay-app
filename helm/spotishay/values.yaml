@@ -1,0 +1,40 @@
+namespace: dev
+
+image:
+  backend:
+    repository: shayca6/spotishay-backend
+    tag: latest
+  frontend:
+    repository: shayca6/spotishay-frontend
+    tag: latest
+
+service:
+  backend:
+    port: 5000
+  frontend:
+    port: 80
+
+ingress:
+  enabled: true
+  host: app-dev.local
+
+resources:
+  backend:
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+  frontend:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+mongodb:
+  existingSecret: mongodb-credentials
+  uriKey: MONGO_URI
+
