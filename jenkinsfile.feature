@@ -14,7 +14,6 @@ pipeline {
 
   options {
     skipDefaultCheckout(false)
-    timestamps()
   }
 
   stages {
