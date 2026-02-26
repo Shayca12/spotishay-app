@@ -33,7 +33,6 @@ spec:
   options {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
-    skipDefaultCheckout(false)
   }
 
   environment {
@@ -41,14 +40,12 @@ spec:
     CHART_DIR      = "helm/spotishay"
     BACKEND_DIR    = "backend"
     FRONTEND_DIR   = "frontend"
-    EMAIL_TO       = "shayca6@gmail.com"   // <-- פה לשנות אם תרצה בעתיד
+    EMAIL_TO       = "shayca6@gmail.com"   // <-- פה לשנות מייל אם תרצה
   }
 
   stages {
     stage('Checkout') {
-      steps {
-        checkout scm
-      }
+      steps { checkout scm }
     }
 
     stage('Unit Tests (pytest)') {
@@ -68,20 +65,18 @@ spec:
 
     stage('Build Docker Images (no push)') {
       environment {
-        IMAGE_TAG = "${env.BRANCH_NAME}-${env.GIT_COMMIT.take(7)}"
+        SAFE_BRANCH = "${env.BRANCH_NAME.replaceAll('[^a-zA-Z0-9_.-]', '-')}"
+        IMAGE_TAG   = "${SAFE_BRANCH}-${env.GIT_COMMIT.take(7)}"
       }
       steps {
         container('docker') {
           sh '''
             set -e
             echo "Building images with tag: ${IMAGE_TAG}"
-
             docker version
 
             docker build -t ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG} ${BACKEND_DIR}
             docker build -t ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG} ${FRONTEND_DIR}
-
-            docker images | head -n 20
           '''
         }
       }
@@ -105,16 +100,21 @@ spec:
   post {
     failure {
       script {
+        // Discord (don't fail build if Discord fails)
         withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
           sh '''
             set +e
-            curl -sS -H "Content-Type: application/json" -X POST \
-              -d "{\"content\":\"❌ FEATURE CI FAILED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\nURL: ${BUILD_URL}\"}" \
-              "$DISCORD_WEBHOOK" >/dev/null 2>&1
+            cat > payload.json <<'JSON'
+{
+  "content": "❌ FEATURE CI FAILED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\nURL: ${BUILD_URL}"
+}
+JSON
+            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
+            exit 0
           '''
         }
 
-        // Email on failure (only you)
+        // Email (don't fail build if mail fails)
         catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
           emailext(
             to: "${EMAIL_TO}",
@@ -136,9 +136,13 @@ URL: ${BUILD_URL}
         withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
           sh '''
             set +e
-            curl -sS -H "Content-Type: application/json" -X POST \
-              -d "{\"content\":\"✅ FEATURE CI FIXED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}\"}" \
-              "$DISCORD_WEBHOOK" >/dev/null 2>&1
+            cat > payload.json <<'JSON'
+{
+  "content": "✅ FEATURE CI FIXED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}"
+}
+JSON
+            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
+            exit 0
           '''
         }
 
