@@ -17,23 +17,35 @@ spec:
   options {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
+    timeout(time: 20, unit: 'MINUTES')
   }
 
   parameters {
     choice(name: "ENV", choices: ["qa", "prod"], description: "Which environment to promote?")
-    string(name: "TAG", defaultValue: "", description: "Image tag to deploy (e.g. main-d47271a)")
+    string(name: "TAG", defaultValue: "", description: "Image tag to deploy (e.g. main-2299a4c)")
   }
 
   environment {
     GITOPS_REPO = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
+
+    // ✅ לפי המבנה שלך בגיטאופס (כמו בתמונה)
+    VALUES_PATH_QA   = "infra/argocd/apps/spotishay/qa/values.yaml"
+    VALUES_PATH_PROD = "infra/argocd/apps/spotishay/prod/values.yaml"
   }
 
   stages {
+
     stage("Validate") {
       steps {
         script {
-          if (!params.TAG?.trim()) error("TAG is required")
-          if (!(params.ENV in ["qa", "prod"])) error("ENV must be qa or prod")
+          def tag = params.TAG?.trim()
+          if (!tag) {
+            error("TAG is required (example: main-2299a4c)")
+          }
+          if (!(params.ENV in ["qa", "prod"])) {
+            error("ENV must be qa or prod")
+          }
+          echo "Promote request: ENV=${params.ENV} TAG=${tag}"
         }
       }
     }
@@ -42,21 +54,39 @@ spec:
       steps {
         container("python") {
           withCredentials([usernamePassword(credentialsId: "gitlab-creds", usernameVariable: "GL_USER", passwordVariable: "GL_PASS")]) {
-            sh """
-              set -e
+            sh '''
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+
+              # ✅ git לא קיים ב-python:slim
+              apt-get update -y
+              apt-get install -y git ca-certificates
+
               rm -rf gitops
-              git clone https://$GL_USER:$GL_PASS@${GITOPS_REPO.replace("https://","")} gitops
+              GITOPS_NO_PROTO="${GITOPS_REPO#https://}"
+              git clone "https://${GL_USER}:${GL_PASS}@${GITOPS_NO_PROTO}" gitops
               cd gitops
 
-              export VALUES_PATH="apps/spotishay/${ENV}/values.yaml"
-              echo "Updating \$VALUES_PATH to TAG=${TAG}"
+              git config user.name  "jenkins"
+              git config user.email "jenkins@local"
+
+              # ✅ לבחור את ה-values הנכון לפי ENV
+              if [ "${ENV}" = "qa" ]; then
+                VALUES_PATH="${VALUES_PATH_QA}"
+              else
+                VALUES_PATH="${VALUES_PATH_PROD}"
+              fi
+
+              echo "Updating ${VALUES_PATH} => TAG=${TAG}"
 
               python - << 'PY'
 import os, sys, subprocess
-values_path = os.environ["VALUES_PATH"]
-tag = os.environ["TAG"]
 
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"], stdout=subprocess.DEVNULL)
+values_path = os.environ["VALUES_PATH"]
+tag = os.environ["TAG"].strip()
+
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 import yaml
 
 with open(values_path, "r") as f:
@@ -72,13 +102,18 @@ data["image"]["frontend"]["tag"] = tag
 with open(values_path, "w") as f:
     yaml.safe_dump(data, f, sort_keys=False)
 
-print(f"Updated {values_path} => backend/front tag={tag}")
+print(f"✅ Updated {values_path} => backend/front tag={tag}")
 PY
 
-              git add \$VALUES_PATH
-              git commit -m "${ENV.toUpperCase()}: promote to ${TAG}" || echo "No changes to commit"
+              git status --porcelain
+              git add "${VALUES_PATH}"
+
+              # אם אין שינוי – לא להפיל את הבילד
+              git commit -m "${ENV^^}: promote to ${TAG}" || echo "No changes to commit"
+
+              # ✅ push ל-main של gitops
               git push origin main
-            """
+            '''
           }
         }
       }
