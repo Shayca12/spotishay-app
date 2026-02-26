@@ -1,0 +1,157 @@
+pipeline {
+  agent {
+    kubernetes {
+      label "spotishay-main-${env.BUILD_NUMBER}"
+      defaultContainer 'jnlp'
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: docker
+    image: docker:27.3.1
+    command: ["sh","-c","cat"]
+    tty: true
+    volumeMounts:
+    - name: dockersock
+      mountPath: /var/run/docker.sock
+  - name: helm
+    image: alpine/helm:3.15.4
+    command: ["sh","-c","cat"]
+    tty: true
+  - name: python
+    image: python:3.12-slim
+    command: ["sh","-c","cat"]
+    tty: true
+  volumes:
+  - name: dockersock
+    hostPath:
+      path: /var/run/docker.sock
+"""
+    }
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  environment {
+    DOCKERHUB_USER = "shayca6"
+    BACKEND_IMAGE  = "shayca6/spotishay-backend"
+    FRONTEND_IMAGE = "shayca6/spotishay-frontend"
+    CHART_DIR      = "helm/spotishay"
+    EMAIL_TO       = "shayca6@gmail.com"     // <-- רק פה לשנות מייל
+    DISCORD_WEBHOOK = credentials('discord-webhook')
+  }
+
+  stages {
+    stage("Checkout") {
+      steps { checkout scm }
+    }
+
+    stage("Unit tests (pytest)") {
+      steps {
+        container('python') {
+          sh """
+            set -e
+            pip install -r backend/requirements.txt
+            pip install pytest
+            pytest -q
+          """
+        }
+      }
+    }
+
+    stage("Helm lint + template") {
+      steps {
+        container('helm') {
+          sh """
+            set -e
+            helm lint ${CHART_DIR}
+            helm template spotishay ${CHART_DIR} > /tmp/rendered.yaml
+          """
+        }
+      }
+    }
+
+    stage("Helm package") {
+      steps {
+        container('helm') {
+          sh """
+            set -e
+            mkdir -p dist
+            helm package ${CHART_DIR} -d dist
+            ls -la dist
+          """
+        }
+      }
+    }
+
+    stage("Docker build + push") {
+      steps {
+        container('docker') {
+          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+            sh """
+              set -e
+              echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+              docker build -t ${BACKEND_IMAGE}:${GIT_COMMIT} -f backend/Dockerfile backend
+              docker build -t ${FRONTEND_IMAGE}:${GIT_COMMIT} -f frontend/Dockerfile frontend
+
+              docker push ${BACKEND_IMAGE}:${GIT_COMMIT}
+              docker push ${FRONTEND_IMAGE}:${GIT_COMMIT}
+
+              docker tag ${BACKEND_IMAGE}:${GIT_COMMIT} ${BACKEND_IMAGE}:latest
+              docker tag ${FRONTEND_IMAGE}:${GIT_COMMIT} ${FRONTEND_IMAGE}:latest
+              docker push ${BACKEND_IMAGE}:latest
+              docker push ${FRONTEND_IMAGE}:latest
+            """
+          }
+        }
+      }
+    }
+
+    stage("Helm push to DockerHub OCI") {
+      steps {
+        container('helm') {
+          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+            sh """
+              set -e
+              echo "$DH_PASS" | helm registry login registry-1.docker.io -u "$DH_USER" --password-stdin
+              CHART_TGZ=$(ls dist/*.tgz | head -n 1)
+              helm push "$CHART_TGZ" oci://registry-1.docker.io/${DOCKERHUB_USER}/helm
+            """
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    failure {
+      script {
+        sh """
+          curl -s -X POST -H 'Content-Type: application/json' \\
+          -d '{"content":"❌ Jenkins MAIN build failed: *${JOB_NAME}* #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\n${BUILD_URL}"}' \\
+          ${DISCORD_WEBHOOK} || true
+        """
+      }
+      mail to: "${EMAIL_TO}",
+           subject: "❌ MAIN CI failed: ${JOB_NAME} #${BUILD_NUMBER}",
+           body: "Build failed\\nJob: ${JOB_NAME}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}\\n"
+    }
+
+    fixed {
+      script {
+        sh """
+          curl -s -X POST -H 'Content-Type: application/json' \\
+          -d '{"content":"✅ Jenkins MAIN build fixed: *${JOB_NAME}* #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\n${BUILD_URL}"}' \\
+          ${DISCORD_WEBHOOK} || true
+        """
+      }
+      mail to: "${EMAIL_TO}",
+           subject: "✅ MAIN CI fixed: ${JOB_NAME} #${BUILD_NUMBER}",
+           body: "Build is back to green\\nJob: ${JOB_NAME}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}\\n"
+    }
+  }
+}
