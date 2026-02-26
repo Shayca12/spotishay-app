@@ -72,9 +72,9 @@ spec:
 
               # ✅ לבחור את ה-values הנכון לפי ENV
               if [ "${ENV}" = "qa" ]; then
-                VALUES_PATH="${VALUES_PATH_QA}"
+                export VALUES_PATH="infra/argocd/apps/spotishay/qa/values.yaml"
               else
-                VALUES_PATH="${VALUES_PATH_PROD}"
+                export VALUES_PATH="infra/argocd/apps/spotishay/prod/values.yaml"
               fi
 
               echo "Updating ${VALUES_PATH} => TAG=${TAG}"
