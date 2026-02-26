@@ -1,51 +1,67 @@
 pipeline {
   agent {
     kubernetes {
-      defaultContainer 'jnlp'
+      // חשוב: אם לפי הדרישה שלך agents צריכים להיות ב-default
+      namespace 'default'
       yaml """
 apiVersion: v1
 kind: Pod
 spec:
+  serviceAccountName: default
   containers:
+  - name: tools
+    image: alpine/helm:3.15.2
+    command: ['sh','-c','cat']
+    tty: true
   - name: python
     image: python:3.12-slim
-    command: ["sh","-c","cat"]
-    tty: true
-  - name: helm
-    image: alpine/helm:3.14.4
-    command: ["sh","-c","cat"]
+    command: ['sh','-c','cat']
     tty: true
   - name: kaniko
-    image: gcr.io/kaniko-project/executor:debug
-    command: ["sh","-c","cat"]
+    image: gcr.io/kaniko-project/executor:v1.23.2
+    command: ['sh','-c','cat']
     tty: true
+    volumeMounts:
+    - name: docker-config
+      mountPath: /kaniko/.docker
+  volumes:
+  - name: docker-config
+    emptyDir: {}
 """
     }
   }
 
-  options { timestamps(); disableConcurrentBuilds() }
-
   environment {
-    EMAIL_TO = "shayca6@gmail.com"                 // ✅ פה המייל שלך
-    DISCORD_CRED_ID = "discord-webhook"            // ✅ ID של ה-credential
-    CHART_DIR = "helm/spotishay"
+    DOCKERHUB_CRED_ID = "dockerhub-creds"
+    DISCORD_CRED_ID   = "discord-webhook"
+    EMAIL_TO          = "shayca6@gmail.com"   // 🔥 פה אתה משנה מייל אם צריך
+    BACKEND_IMAGE     = "shayca6/spotishay-backend"
+    FRONTEND_IMAGE    = "shayca6/spotishay-frontend"
+    CHART_DIR         = "helm/spotishay"
+    VALUES_FILE       = "helm/spotishay/values-dev.yaml"
+  }
 
-    // build tag רק לצורך בדיקה (לא דוחפים)
-    GIT_SHA = "${env.GIT_COMMIT}".take(7)
-    LOCAL_TAG = "${env.BRANCH_NAME}-${GIT_SHA}"
+  options {
+    timestamps()
+    disableConcurrentBuilds()
   }
 
   stages {
-    stage("Checkout") { steps { checkout scm } }
+    stage("Checkout") {
+      steps {
+        checkout scm
+        script {
+          env.SHORT_SHA = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+        }
+      }
+    }
 
     stage("Unit Tests (pytest)") {
       steps {
-        container('python') {
+        container("python") {
           sh """
-            set -e
-            python -m pip install --upgrade pip
-            pip install -r backend/requirements.txt
-            pip install pytest
+            python -V
+            pip install -r requirements.txt
             pytest -q
           """
         }
@@ -54,24 +70,28 @@ spec:
 
     stage("Helm lint + template") {
       steps {
-        container('helm') {
+        container("tools") {
           sh """
-            set -e
-            helm lint ${CHART_DIR}
-            helm template spotishay ${CHART_DIR} >/dev/null
+            helm lint ${CHART_DIR} -f ${VALUES_FILE}
+            helm template spotishay ${CHART_DIR} -f ${VALUES_FILE} >/dev/null
           """
         }
       }
     }
 
-    stage("Build images (no push)") {
+    stage("Build images (no-push) - Kaniko") {
       steps {
-        container('kaniko') {
-          sh """
-            set -e
-            /kaniko/executor --context ${WORKSPACE}/backend  --dockerfile ${WORKSPACE}/backend/Dockerfile  --destination dummy/backend:${LOCAL_TAG} --no-push
-            /kaniko/executor --context ${WORKSPACE}/frontend --dockerfile ${WORKSPACE}/frontend/Dockerfile --destination dummy/frontend:${LOCAL_TAG} --no-push
-          """
+        withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CRED_ID}", usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          container("kaniko") {
+            sh """
+              mkdir -p /kaniko/.docker
+              cat > /kaniko/.docker/config.json <<EOF
+              { "auths": { "https://index.docker.io/v1/": { "auth": "$(echo -n $DH_USER:$DH_PASS | base64 | tr -d '\\n')" } } }
+EOF
+              /kaniko/executor --context $PWD/backend --dockerfile $PWD/backend/Dockerfile --destination ${BACKEND_IMAGE}:${SHORT_SHA} --no-push
+              /kaniko/executor --context $PWD/frontend --dockerfile $PWD/frontend/Dockerfile --destination ${FRONTEND_IMAGE}:${SHORT_SHA} --no-push
+            """
+          }
         }
       }
     }
@@ -80,33 +100,39 @@ spec:
   post {
     failure {
       script {
-        withCredentials([string(credentialsId: "${DISCORD_CRED_ID}", variable: 'DISCORD_WEBHOOK')]) {
-          sh """
-            curl -s -H 'Content-Type: application/json' -X POST \
-              -d '{"content":"❌ FAILED (feature CI): ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\n${BUILD_URL}"}' \
-              "${DISCORD_WEBHOOK}" >/dev/null || true
-          """
-        }
-
-        emailext(
-          subject: "❌ FAILED (feature CI): ${JOB_NAME} #${BUILD_NUMBER}",
-          body: "Build failed.\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}",
-          to: "${EMAIL_TO}"
-        )
+        notifyDiscord("❌ FEATURE CI FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\\n${env.BUILD_URL}")
+        notifyEmail("FAILED")
       }
     }
-
-    success {
+    fixed {
       script {
-        def prev = currentBuild.rawBuild.getPreviousBuild()
-        if (prev != null && prev.getResult() != null && prev.getResult().toString() == "FAILURE") {
-          emailext(
-            subject: "✅ RECOVERED (feature CI): ${JOB_NAME} #${BUILD_NUMBER}",
-            body: "Build is back to green.\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}",
-            to: "${EMAIL_TO}"
-          )
-        }
+        notifyDiscord("✅ FEATURE CI FIXED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\\n${env.BUILD_URL}")
+        notifyEmail("FIXED")
       }
     }
   }
+}
+
+def notifyDiscord(String msg) {
+  withCredentials([string(credentialsId: env.DISCORD_CRED_ID, variable: 'DISCORD_WEBHOOK')]) {
+    container("tools") {
+      sh """
+        apk add --no-cache curl >/dev/null 2>&1 || true
+        curl -s -H "Content-Type: application/json" -X POST \
+          -d '{"content":"${msg.replace('"','\\"')}"}' \
+          "$DISCORD_WEBHOOK" >/dev/null
+      """
+    }
+  }
+}
+
+def notifyEmail(String state) {
+  emailext(
+    to: env.EMAIL_TO,
+    subject: "[${state}] ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+    body: """Build: ${env.BUILD_URL}
+Branch: ${env.BRANCH_NAME}
+Result: ${currentBuild.currentResult}
+"""
+  )
 }
