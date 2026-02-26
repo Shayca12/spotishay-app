@@ -1,162 +1,152 @@
 pipeline {
   agent {
     kubernetes {
-      defaultContainer 'jnlp'
       yaml """
 apiVersion: v1
 kind: Pod
 spec:
-  volumes:
-  - name: docker-sock
-    hostPath:
-      path: /var/run/docker.sock
   containers:
   - name: python
     image: python:3.12-slim
-    command: ["sh","-c","cat"]
-    tty: true
-  - name: helm
-    image: alpine/helm:3.15.4
-    command: ["sh","-c","cat"]
+    command: ["sh", "-c", "cat"]
     tty: true
   - name: docker
     image: docker:27-cli
-    command: ["sh","-c","cat"]
+    command: ["sh", "-c", "cat"]
     tty: true
     volumeMounts:
+      - name: docker-sock
+        mountPath: /var/run/docker.sock
+  volumes:
     - name: docker-sock
-      mountPath: /var/run/docker.sock
+      hostPath:
+        path: /var/run/docker.sock
 """
     }
   }
 
-  options {
-    disableConcurrentBuilds()
-    buildDiscarder(logRotator(numToKeepStr: '30'))
+  environment {
+    DH_USER        = "shayca6"
+    BACKEND_IMAGE  = "shayca6/spotishay-backend"
+    FRONTEND_IMAGE = "shayca6/spotishay-frontend"
+
+    // GitOps repo
+    GITOPS_REPO       = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
+    GITOPS_VALUES_DEV = "apps/spotishay/dev/values.yaml"
   }
 
-  environment {
-    DOCKERHUB_USER = "shayca6"                  // <-- אם אי פעם תחליף יוזר
-    CHART_DIR      = "helm/spotishay"
-    CHART_REPO     = "oci://registry-1.docker.io/shayca6"  // <-- OCI charts ב-DockerHub
-    BACKEND_DIR    = "backend"
-    FRONTEND_DIR   = "frontend"
-    EMAIL_TO       = "shayca6@gmail.com"        // <-- פה לשנות מייל אם תרצה
+  options {
+    disableConcurrentBuilds()
+    timestamps()
   }
 
   stages {
-    stage('Checkout') {
-      steps { checkout scm }
+    stage("Checkout") {
+      steps {
+        checkout scm
+        sh "git rev-parse --short=7 HEAD"
+      }
     }
 
-    stage('Compute Tag') {
+    stage("Compute Tag") {
       steps {
         script {
-          env.SAFE_BRANCH = env.BRANCH_NAME.replaceAll('[^a-zA-Z0-9_.-]', '-')
-          env.SHORT_SHA   = env.GIT_COMMIT.take(7)
-          // MAIN tag: main-<sha>
-          env.IMAGE_TAG   = "main-${env.SHORT_SHA}"
+          def shortSha = sh(script: "git rev-parse --short=7 HEAD", returnStdout: true).trim()
+          env.IMAGE_TAG = "main-${shortSha}"
           echo "IMAGE_TAG=${env.IMAGE_TAG}"
         }
       }
     }
 
-    stage('Unit Tests (pytest)') {
+    stage("Unit Tests (pytest)") {
       steps {
-        container('python') {
-          dir("${env.BACKEND_DIR}") {
-            sh '''
+        container("python") {
+          dir("backend") {
+            sh """
               set -e
               python -V
               pip install --no-cache-dir -r requirements.txt
               pytest -q
-            '''
+            """
           }
         }
       }
     }
 
-    stage('Build Docker Images') {
+    stage("Build Images") {
       steps {
-        container('docker') {
-          sh '''
+        container("docker") {
+          sh """
             set -e
             docker version
 
-            docker build -t ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG} ${BACKEND_DIR}
-            docker build -t ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG} ${FRONTEND_DIR}
+            docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} backend
+            docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} frontend
 
-            # אופציונלי: גם latest למי שאוהב
-            docker tag ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG} ${DOCKERHUB_USER}/spotishay-backend:latest
-            docker tag ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG} ${DOCKERHUB_USER}/spotishay-frontend:latest
-          '''
+            docker tag ${BACKEND_IMAGE}:${IMAGE_TAG} ${BACKEND_IMAGE}:latest
+            docker tag ${FRONTEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:latest
+          """
         }
       }
     }
 
-    stage('Helm Lint + Template') {
+    stage("Push Images (DockerHub)") {
       steps {
-        container('helm') {
-          sh '''
-            set -e
-            helm version
-            helm lint ${CHART_DIR}
-            helm template test ${CHART_DIR} > /tmp/rendered.yaml
-            echo "Rendered manifest lines: $(wc -l < /tmp/rendered.yaml)"
-          '''
-        }
-      }
-    }
-
-    stage('Helm Package') {
-      steps {
-        container('helm') {
-          sh '''
-            set -e
-            mkdir -p dist
-            # package chart
-            helm package ${CHART_DIR} --destination dist
-            ls -la dist
-          '''
-        }
-      }
-    }
-
-    stage('Docker Push (DockerHub)') {
-      steps {
-        container('docker') {
-          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
-            sh '''
+        container("docker") {
+          withCredentials([usernamePassword(credentialsId: "dockerhub-creds", usernameVariable: "DH_USER_CRED", passwordVariable: "DH_PASS")]) {
+            sh """
               set -e
-              echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+              echo "$DH_PASS" | docker login -u "$DH_USER_CRED" --password-stdin
 
-              docker push ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG}
-              docker push ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG}
-
-              docker push ${DOCKERHUB_USER}/spotishay-backend:latest
-              docker push ${DOCKERHUB_USER}/spotishay-frontend:latest
-            '''
+              docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
+              docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
+              docker push ${BACKEND_IMAGE}:latest
+              docker push ${FRONTEND_IMAGE}:latest
+            """
           }
         }
       }
     }
 
-    stage('Helm Push (DockerHub OCI)') {
+    stage("Update GitOps DEV (auto)") {
       steps {
-        container('helm') {
-          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
-            sh '''
+        container("python") {
+          withCredentials([usernamePassword(credentialsId: "gitlab-creds", usernameVariable: "GL_USER", passwordVariable: "GL_PASS")]) {
+            sh """
               set -e
-              export HELM_EXPERIMENTAL_OCI=1
+              rm -rf gitops
+              git clone https://$GL_USER:$GL_PASS@${GITOPS_REPO.replace("https://","")} gitops
+              cd gitops
 
-              # login to OCI registry
-              echo "$DH_PASS" | helm registry login registry-1.docker.io -u "$DH_USER" --password-stdin
+              python - << 'PY'
+import os, sys, subprocess
+values_path = os.environ["GITOPS_VALUES_DEV"]
+tag = os.environ["IMAGE_TAG"]
 
-              # push the packaged chart
-              CHART_TGZ=$(ls -1 dist/*.tgz | head -n 1)
-              echo "Pushing chart: $CHART_TGZ to ${CHART_REPO}"
-              helm push "$CHART_TGZ" ${CHART_REPO}
-            '''
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"], stdout=subprocess.DEVNULL)
+import yaml
+
+with open(values_path, "r") as f:
+    data = yaml.safe_load(f) or {}
+
+data.setdefault("image", {})
+data["image"].setdefault("backend", {})
+data["image"].setdefault("frontend", {})
+
+data["image"]["backend"]["tag"] = tag
+data["image"]["frontend"]["tag"] = tag
+
+with open(values_path, "w") as f:
+    yaml.safe_dump(data, f, sort_keys=False)
+
+print(f"Updated {values_path} => backend/front tag={tag}")
+PY
+
+              git status --porcelain
+              git add ${GITOPS_VALUES_DEV}
+              git commit -m "DEV: bump images to ${IMAGE_TAG}" || echo "No changes to commit"
+              git push origin main
+            """
           }
         }
       }
@@ -164,67 +154,8 @@ spec:
   }
 
   post {
-    failure {
-      script {
-        // Discord notify (don't fail if Discord fails)
-        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
-          sh '''
-            set +e
-            cat > payload.json <<'JSON'
-{
-  "content": "❌ MAIN CI FAILED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\nURL: ${BUILD_URL}"
-}
-JSON
-            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
-            exit 0
-          '''
-        }
-
-        // Email (don't fail pipeline if mail fails)
-        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
-          emailext(
-            to: "${EMAIL_TO}",
-            subject: "❌ Jenkins MAIN CI FAILED - ${JOB_NAME} #${BUILD_NUMBER}",
-            body: """Build FAILED
-Job: ${JOB_NAME}
-Build: #${BUILD_NUMBER}
-Branch: ${BRANCH_NAME}
-Commit: ${GIT_COMMIT}
-URL: ${BUILD_URL}
-"""
-          )
-        }
-      }
-    }
-
-    fixed {
-      script {
-        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
-          sh '''
-            set +e
-            cat > payload.json <<'JSON'
-{
-  "content": "✅ MAIN CI FIXED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}"
-}
-JSON
-            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
-            exit 0
-          '''
-        }
-
-        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
-          emailext(
-            to: "${EMAIL_TO}",
-            subject: "✅ Jenkins MAIN CI FIXED - ${JOB_NAME} #${BUILD_NUMBER}",
-            body: """Build FIXED
-Job: ${JOB_NAME}
-Build: #${BUILD_NUMBER}
-Branch: ${BRANCH_NAME}
-URL: ${BUILD_URL}
-"""
-          )
-        }
-      }
+    always {
+      echo "Jenkinsfile.main finished."
     }
   }
 }
