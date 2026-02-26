@@ -1,0 +1,112 @@
+pipeline {
+  agent any
+
+  environment {
+    APP_NAME       = "spotishay"
+    DOCKERHUB_USER = "shayca6"          // <-- אם תשנה יוזר, כאן
+    EMAIL_TO       = "shayca6@gmail.com" // <-- כאן לשנות מייל
+
+    DISCORD_WEBHOOK = credentials('discord-webhook')
+    DOCKER_CREDS    = credentials('dockerhub-creds')
+
+    BACKEND_IMAGE   = "${DOCKERHUB_USER}/spotishay-backend"
+    FRONTEND_IMAGE  = "${DOCKERHUB_USER}/spotishay-frontend"
+    IMAGE_TAG       = "${env.GIT_COMMIT}".take(7)
+
+    HELM_CHART_DIR  = "helm/spotishay"
+    HELM_PACKAGE_OUT = "dist"
+    HELM_OCI_REPO   = "oci://registry-1.docker.io/${DOCKERHUB_USER}"
+  }
+
+  options {
+    timestamps()
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Unit Tests (pytest)') {
+      steps {
+        dir('backend') {
+          sh '''
+            python -V
+            pip install -r requirements.txt
+            pytest -q
+          '''
+        }
+      }
+    }
+
+    stage('Helm Lint + Template') {
+      steps {
+        sh '''
+          helm lint helm/spotishay
+          helm template spotishay helm/spotishay -f helm/spotishay/values-dev.yaml > /tmp/rendered.yaml
+        '''
+      }
+    }
+
+    stage('Docker Build') {
+      steps {
+        sh """
+          docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest -f backend/Dockerfile .
+          docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:latest -f frontend/Dockerfile frontend
+        """
+      }
+    }
+
+    stage('Docker Push') {
+      steps {
+        sh """
+          echo "${DOCKER_CREDS_PSW}" | docker login -u "${DOCKER_CREDS_USR}" --password-stdin
+          docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
+          docker push ${BACKEND_IMAGE}:latest
+          docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
+          docker push ${FRONTEND_IMAGE}:latest
+        """
+      }
+    }
+
+    stage('Helm Package + Push (OCI)') {
+      steps {
+        sh """
+          mkdir -p ${HELM_PACKAGE_OUT}
+          helm dependency update ${HELM_CHART_DIR} || true
+          helm package ${HELM_CHART_DIR} -d ${HELM_PACKAGE_OUT}
+          echo "${DOCKER_CREDS_PSW}" | helm registry login registry-1.docker.io -u "${DOCKER_CREDS_USR}" --password-stdin
+          helm push ${HELM_PACKAGE_OUT}/*.tgz ${HELM_OCI_REPO}
+        """
+      }
+    }
+  }
+
+  post {
+    failure {
+      script {
+        def msg = "❌ ${env.JOB_NAME} #${env.BUILD_NUMBER} FAILED\\nBranch: ${env.BRANCH_NAME}\\nCommit: ${env.GIT_COMMIT}\\n${env.BUILD_URL}"
+        sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
+      }
+      emailext(
+        to: "${EMAIL_TO}",
+        subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} (main)",
+        body: "Build failed.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
+      )
+    }
+
+    success {
+      script {
+        if (currentBuild.previousBuild?.result == 'FAILURE') {
+          def msg = "✅ ${env.JOB_NAME} back to NORMAL\\nBranch: ${env.BRANCH_NAME}\\n${env.BUILD_URL}"
+          sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
+          emailext(
+            to: "${EMAIL_TO}",
+            subject: "RECOVERED: ${env.JOB_NAME} (main)",
+            body: "Build is back to normal.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
+          )
+        }
+      }
+    }
+  }
+}
