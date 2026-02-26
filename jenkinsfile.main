@@ -1,82 +1,143 @@
 pipeline {
-  agent any
-
-  environment {
-    APP_NAME       = "spotishay"
-    DOCKERHUB_USER = "shayca6"          // <-- אם תשנה יוזר, כאן
-    EMAIL_TO       = "shayca6@gmail.com" // <-- כאן לשנות מייל
-
-    DISCORD_WEBHOOK = credentials('discord-webhook')
-    DOCKER_CREDS    = credentials('dockerhub-creds')
-
-    BACKEND_IMAGE   = "${DOCKERHUB_USER}/spotishay-backend"
-    FRONTEND_IMAGE  = "${DOCKERHUB_USER}/spotishay-frontend"
-    IMAGE_TAG       = "${env.GIT_COMMIT}".take(7)
-
-    HELM_CHART_DIR  = "helm/spotishay"
-    HELM_PACKAGE_OUT = "dist"
-    HELM_OCI_REPO   = "oci://registry-1.docker.io/${DOCKERHUB_USER}"
+  agent {
+    kubernetes {
+      defaultContainer 'jnlp'
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  volumes:
+  - name: docker-sock
+    hostPath:
+      path: /var/run/docker.sock
+  containers:
+  - name: python
+    image: python:3.12-slim
+    command: ["sh","-c","cat"]
+    tty: true
+  - name: helm
+    image: alpine/helm:3.15.4
+    command: ["sh","-c","cat"]
+    tty: true
+  - name: docker
+    image: docker:27-cli
+    command: ["sh","-c","cat"]
+    tty: true
+    volumeMounts:
+    - name: docker-sock
+      mountPath: /var/run/docker.sock
+"""
+    }
   }
 
-    options {
-        skipDefaultCheckout(false)
+  options {
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '30'))
+    skipDefaultCheckout(false)
+  }
+
+  environment {
+    DOCKERHUB_USER = "shayca6"
+    CHART_DIR      = "helm/spotishay"
+    BACKEND_DIR    = "backend"
+    FRONTEND_DIR   = "frontend"
+    CHART_REPO     = "oci://registry-1.docker.io/shayca6/charts"
+    EMAIL_TO       = "shayca6@gmail.com"   // <-- פה לשנות אם תרצה בעתיד
+  }
 
   stages {
     stage('Checkout') {
-      steps { checkout scm }
+      steps {
+        checkout scm
+      }
     }
 
     stage('Unit Tests (pytest)') {
       steps {
-        dir('backend') {
-          sh '''
-            python -V
-            pip install -r requirements.txt
-            pytest -q
-          '''
+        container('python') {
+          dir("${env.BACKEND_DIR}") {
+            sh '''
+              set -e
+              python -V
+              pip install --no-cache-dir -r requirements.txt
+              pytest -q
+            '''
+          }
         }
       }
     }
 
     stage('Helm Lint + Template') {
       steps {
-        sh '''
-          helm lint helm/spotishay
-          helm template spotishay helm/spotishay -f helm/spotishay/values-dev.yaml > /tmp/rendered.yaml
-        '''
+        container('helm') {
+          sh '''
+            set -e
+            helm version
+            helm lint ${CHART_DIR}
+            helm template test ${CHART_DIR} > /tmp/rendered.yaml
+            echo "Rendered manifest lines: $(wc -l < /tmp/rendered.yaml)"
+          '''
+        }
       }
     }
 
-    stage('Docker Build') {
+    stage('Build + Push Docker Images') {
+      environment {
+        IMAGE_TAG = "${env.GIT_COMMIT.take(7)}"
+      }
       steps {
-        sh """
-          docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} -t ${BACKEND_IMAGE}:latest -f backend/Dockerfile .
-          docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${FRONTEND_IMAGE}:latest -f frontend/Dockerfile frontend
-        """
+        container('docker') {
+          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+            sh '''
+              set -e
+              echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
+
+              echo "Building images with tag: ${IMAGE_TAG}"
+
+              docker build -t ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG} ${BACKEND_DIR}
+              docker build -t ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG} ${FRONTEND_DIR}
+
+              docker push ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG}
+              docker push ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG}
+
+              # optional: update latest as well
+              docker tag ${DOCKERHUB_USER}/spotishay-backend:${IMAGE_TAG} ${DOCKERHUB_USER}/spotishay-backend:latest
+              docker tag ${DOCKERHUB_USER}/spotishay-frontend:${IMAGE_TAG} ${DOCKERHUB_USER}/spotishay-frontend:latest
+              docker push ${DOCKERHUB_USER}/spotishay-backend:latest
+              docker push ${DOCKERHUB_USER}/spotishay-frontend:latest
+            '''
+          }
+        }
       }
     }
 
-    stage('Docker Push') {
-      steps {
-        sh """
-          echo "${DOCKER_CREDS_PSW}" | docker login -u "${DOCKER_CREDS_USR}" --password-stdin
-          docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
-          docker push ${BACKEND_IMAGE}:latest
-          docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
-          docker push ${FRONTEND_IMAGE}:latest
-        """
+    stage('Helm Package + Push (OCI DockerHub)') {
+      environment {
+        IMAGE_TAG = "${env.GIT_COMMIT.take(7)}"
+        // Version can be the same as IMAGE_TAG or semantic later
+        CHART_VERSION = "0.1.${env.BUILD_NUMBER}"
       }
-    }
-
-    stage('Helm Package + Push (OCI)') {
       steps {
-        sh """
-          mkdir -p ${HELM_PACKAGE_OUT}
-          helm dependency update ${HELM_CHART_DIR} || true
-          helm package ${HELM_CHART_DIR} -d ${HELM_PACKAGE_OUT}
-          echo "${DOCKER_CREDS_PSW}" | helm registry login registry-1.docker.io -u "${DOCKER_CREDS_USR}" --password-stdin
-          helm push ${HELM_PACKAGE_OUT}/*.tgz ${HELM_OCI_REPO}
-        """
+        container('helm') {
+          withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+            sh '''
+              set -e
+              helm dependency update ${CHART_DIR} || true
+
+              mkdir -p dist
+              helm package ${CHART_DIR} \
+                --version ${CHART_VERSION} \
+                --app-version ${IMAGE_TAG} \
+                -d dist
+
+              echo "$DH_PASS" | helm registry login registry-1.docker.io -u "$DH_USER" --password-stdin
+
+              PKG=$(ls -1 dist/*.tgz | head -n 1)
+              echo "Pushing chart: $PKG to ${CHART_REPO}"
+              helm push "$PKG" ${CHART_REPO}
+            '''
+          }
+        }
       }
     }
   }
@@ -84,25 +145,52 @@ pipeline {
   post {
     failure {
       script {
-        def msg = "❌ ${env.JOB_NAME} #${env.BUILD_NUMBER} FAILED\\nBranch: ${env.BRANCH_NAME}\\nCommit: ${env.GIT_COMMIT}\\n${env.BUILD_URL}"
-        sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
-      }
-      emailext(
-        to: "${EMAIL_TO}",
-        subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} (main)",
-        body: "Build failed.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
-      )
-    }
+        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+          sh '''
+            set +e
+            curl -sS -H "Content-Type: application/json" -X POST \
+              -d "{\"content\":\"❌ MAIN CI FAILED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\nURL: ${BUILD_URL}\"}" \
+              "$DISCORD_WEBHOOK" >/dev/null 2>&1
+          '''
+        }
 
-    success {
-      script {
-        if (currentBuild.previousBuild?.result == 'FAILURE') {
-          def msg = "✅ ${env.JOB_NAME} back to NORMAL\\nBranch: ${env.BRANCH_NAME}\\n${env.BUILD_URL}"
-          sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
           emailext(
             to: "${EMAIL_TO}",
-            subject: "RECOVERED: ${env.JOB_NAME} (main)",
-            body: "Build is back to normal.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
+            subject: "❌ Jenkins MAIN CI FAILED - ${JOB_NAME} #${BUILD_NUMBER}",
+            body: """Build FAILED
+Job: ${JOB_NAME}
+Build: #${BUILD_NUMBER}
+Branch: ${BRANCH_NAME}
+Commit: ${GIT_COMMIT}
+URL: ${BUILD_URL}
+"""
+          )
+        }
+      }
+    }
+
+    fixed {
+      script {
+        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+          sh '''
+            set +e
+            curl -sS -H "Content-Type: application/json" -X POST \
+              -d "{\"content\":\"✅ MAIN CI FIXED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}\"}" \
+              "$DISCORD_WEBHOOK" >/dev/null 2>&1
+          '''
+        }
+
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          emailext(
+            to: "${EMAIL_TO}",
+            subject: "✅ Jenkins MAIN CI FIXED - ${JOB_NAME} #${BUILD_NUMBER}",
+            body: """Build FIXED
+Job: ${JOB_NAME}
+Build: #${BUILD_NUMBER}
+Branch: ${BRANCH_NAME}
+URL: ${BUILD_URL}
+"""
           )
         }
       }
