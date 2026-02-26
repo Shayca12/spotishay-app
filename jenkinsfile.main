@@ -1,23 +1,24 @@
 pipeline {
   agent {
     kubernetes {
-      defaultContainer 'jnlp'
+      namespace 'default'
       yaml """
 apiVersion: v1
 kind: Pod
 spec:
+  serviceAccountName: default
   containers:
+  - name: tools
+    image: alpine/helm:3.15.2
+    command: ['sh','-c','cat']
+    tty: true
   - name: python
     image: python:3.12-slim
-    command: ["sh","-c","cat"]
-    tty: true
-  - name: helm
-    image: alpine/helm:3.14.4
-    command: ["sh","-c","cat"]
+    command: ['sh','-c','cat']
     tty: true
   - name: kaniko
-    image: gcr.io/kaniko-project/executor:debug
-    command: ["sh","-c","cat"]
+    image: gcr.io/kaniko-project/executor:v1.23.2
+    command: ['sh','-c','cat']
     tty: true
     volumeMounts:
     - name: docker-config
@@ -29,94 +30,98 @@ spec:
     }
   }
 
-  options { timestamps(); disableConcurrentBuilds() }
-
   environment {
-    EMAIL_TO = "shayca6@gmail.com"                 // ✅ פה המייל שלך
-    DISCORD_CRED_ID = "discord-webhook"            // ✅ ID של Discord credential
-    DOCKERHUB_CRED_ID = "dockerhub-creds"          // ✅ ID של DockerHub credential
+    DOCKERHUB_CRED_ID = "dockerhub-creds"
+    DISCORD_CRED_ID   = "discord-webhook"
+    EMAIL_TO          = "shayca6@gmail.com"  // 🔥 פה אתה משנה מייל אם צריך
+    BACKEND_IMAGE     = "shayca6/spotishay-backend"
+    FRONTEND_IMAGE    = "shayca6/spotishay-frontend"
+    CHART_DIR         = "helm/spotishay"
+    // נריץ lint/template לפחות על DEV (אפשר גם qa/prod אם יש לך values מוכנים)
+    VALUES_DEV        = "helm/spotishay/values-dev.yaml"
+    VALUES_QA         = "helm/spotishay/values-qa.yaml"
+    VALUES_PROD       = "helm/spotishay/values-prod.yaml"
+    HELM_OCI_REPO     = "oci://registry-1.docker.io/shayca6"  // helm push ל-DockerHub OCI
+  }
 
-    DOCKERHUB_REPO = "docker.io/shayca6"           // ✅ אם המשתמש שלך שונה תשנה
-    BACKEND_IMAGE  = "${DOCKERHUB_REPO}/spotishay-backend"
-    FRONTEND_IMAGE = "${DOCKERHUB_REPO}/spotishay-frontend"
-
-    CHART_DIR = "helm/spotishay"
-    OCI_HELM_REPO = "oci://registry-1.docker.io/shayca6/helm"  // ✅ יעד ה-Helm push
-
-    GIT_SHA   = "${env.GIT_COMMIT}".take(7)
-    IMAGE_TAG = "main-${GIT_SHA}"
+  options {
+    timestamps()
+    disableConcurrentBuilds()
   }
 
   stages {
-    stage("Checkout") { steps { checkout scm } }
+    stage("Checkout") {
+      steps {
+        checkout scm
+        script {
+          env.SHORT_SHA = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+        }
+      }
+    }
 
     stage("Unit Tests (pytest)") {
       steps {
-        container('python') {
+        container("python") {
           sh """
-            set -e
-            python -m pip install --upgrade pip
-            pip install -r backend/requirements.txt
-            pip install pytest
+            python -V
+            pip install -r requirements.txt
             pytest -q
           """
         }
       }
     }
 
-    stage("Helm lint + template") {
+    stage("Helm lint + template (dev/qa/prod)") {
       steps {
-        container('helm') {
+        container("tools") {
           sh """
-            set -e
-            helm lint ${CHART_DIR}
-            helm template spotishay ${CHART_DIR} >/dev/null
+            helm lint ${CHART_DIR} -f ${VALUES_DEV}
+            helm template spotishay ${CHART_DIR} -f ${VALUES_DEV} >/dev/null
+
+            if [ -f "${VALUES_QA}" ]; then
+              helm lint ${CHART_DIR} -f ${VALUES_QA}
+              helm template spotishay ${CHART_DIR} -f ${VALUES_QA} >/dev/null
+            fi
+
+            if [ -f "${VALUES_PROD}" ]; then
+              helm lint ${CHART_DIR} -f ${VALUES_PROD}
+              helm template spotishay ${CHART_DIR} -f ${VALUES_PROD} >/dev/null
+            fi
           """
         }
       }
     }
 
-    stage("Build + Push images to DockerHub") {
+    stage("Build + Push images (Kaniko)") {
       steps {
         withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CRED_ID}", usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
-          sh """
-            set -e
-            mkdir -p /tmp/docker
-            cat > /tmp/docker/config.json <<EOF
-            {
-              "auths": {
-                "https://index.docker.io/v1/": {
-                  "auth": "$(echo -n ${DH_USER}:${DH_PASS} | base64 | tr -d '\\n')"
-                }
-              }
-            }
-EOF
-          """
-          container('kaniko') {
+          container("kaniko") {
             sh """
-              set -e
-              cp /tmp/docker/config.json /kaniko/.docker/config.json
+              mkdir -p /kaniko/.docker
+              cat > /kaniko/.docker/config.json <<EOF
+              { "auths": { "https://index.docker.io/v1/": { "auth": "$(echo -n $DH_USER:$DH_PASS | base64 | tr -d '\\n')" } } }
+EOF
+              /kaniko/executor --context $PWD/backend --dockerfile $PWD/backend/Dockerfile \
+                --destination ${BACKEND_IMAGE}:${SHORT_SHA} --destination ${BACKEND_IMAGE}:latest
 
-              /kaniko/executor --context ${WORKSPACE}/backend  --dockerfile ${WORKSPACE}/backend/Dockerfile  --destination ${BACKEND_IMAGE}:${IMAGE_TAG}
-              /kaniko/executor --context ${WORKSPACE}/frontend --dockerfile ${WORKSPACE}/frontend/Dockerfile --destination ${FRONTEND_IMAGE}:${IMAGE_TAG}
+              /kaniko/executor --context $PWD/frontend --dockerfile $PWD/frontend/Dockerfile \
+                --destination ${FRONTEND_IMAGE}:${SHORT_SHA} --destination ${FRONTEND_IMAGE}:latest
             """
           }
         }
       }
     }
 
-    stage("Helm package + push (OCI)") {
+    stage("Helm package + Helm push (OCI to DockerHub)") {
       steps {
         withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CRED_ID}", usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
-          container('helm') {
+          container("tools") {
             sh """
-              set -e
-              helm package ${CHART_DIR} -d /tmp
+              mkdir -p dist
+              helm package ${CHART_DIR} -d dist
 
-              helm registry login registry-1.docker.io -u ${DH_USER} -p ${DH_PASS}
-              CHART_TGZ=$(ls -1 /tmp/*.tgz | tail -n 1)
-
-              helm push ${CHART_TGZ} ${OCI_HELM_REPO}
+              helm registry login registry-1.docker.io -u "$DH_USER" -p "$DH_PASS"
+              helm push dist/*.tgz ${HELM_OCI_REPO}
             """
           }
         }
@@ -127,33 +132,39 @@ EOF
   post {
     failure {
       script {
-        withCredentials([string(credentialsId: "${DISCORD_CRED_ID}", variable: 'DISCORD_WEBHOOK')]) {
-          sh """
-            curl -s -H 'Content-Type: application/json' -X POST \
-              -d '{"content":"❌ FAILED (main CI): ${JOB_NAME} #${BUILD_NUMBER}\\n${BUILD_URL}"}' \
-              "${DISCORD_WEBHOOK}" >/dev/null || true
-          """
-        }
-
-        emailext(
-          subject: "❌ FAILED (main CI): ${JOB_NAME} #${BUILD_NUMBER}",
-          body: "Build failed.\\nURL: ${BUILD_URL}",
-          to: "${EMAIL_TO}"
-        )
+        notifyDiscord("❌ MAIN CI FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\\n${env.BUILD_URL}")
+        notifyEmail("FAILED")
       }
     }
-
-    success {
+    fixed {
       script {
-        def prev = currentBuild.rawBuild.getPreviousBuild()
-        if (prev != null && prev.getResult() != null && prev.getResult().toString() == "FAILURE") {
-          emailext(
-            subject: "✅ RECOVERED (main CI): ${JOB_NAME} #${BUILD_NUMBER}",
-            body: "Build is back to green.\\nURL: ${BUILD_URL}",
-            to: "${EMAIL_TO}"
-          )
-        }
+        notifyDiscord("✅ MAIN CI FIXED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\\n${env.BUILD_URL}")
+        notifyEmail("FIXED")
       }
     }
   }
+}
+
+def notifyDiscord(String msg) {
+  withCredentials([string(credentialsId: env.DISCORD_CRED_ID, variable: 'DISCORD_WEBHOOK')]) {
+    container("tools") {
+      sh """
+        apk add --no-cache curl >/dev/null 2>&1 || true
+        curl -s -H "Content-Type: application/json" -X POST \
+          -d '{"content":"${msg.replace('"','\\"')}"}' \
+          "$DISCORD_WEBHOOK" >/dev/null
+      """
+    }
+  }
+}
+
+def notifyEmail(String state) {
+  emailext(
+    to: env.EMAIL_TO,
+    subject: "[${state}] ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+    body: """Build: ${env.BUILD_URL}
+Branch: ${env.BRANCH_NAME}
+Result: ${currentBuild.currentResult}
+"""
+  )
 }
