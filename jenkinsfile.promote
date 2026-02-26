@@ -48,7 +48,7 @@ spec:
               git clone https://$GL_USER:$GL_PASS@${GITOPS_REPO.replace("https://","")} gitops
               cd gitops
 
-              export VALUES_PATH="apps/spotishay/${ENV}/values.yaml"
+              export VALUES_PATH="infra/argocd/apps/spotishay/${ENV}/values.yaml"
               echo "Updating \$VALUES_PATH to TAG=${TAG}"
 
               python - << 'PY'
