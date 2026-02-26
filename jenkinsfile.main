@@ -1,0 +1,159 @@
+pipeline {
+  agent {
+    kubernetes {
+      defaultContainer 'jnlp'
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: python
+    image: python:3.12-slim
+    command: ["sh","-c","cat"]
+    tty: true
+  - name: helm
+    image: alpine/helm:3.14.4
+    command: ["sh","-c","cat"]
+    tty: true
+  - name: kaniko
+    image: gcr.io/kaniko-project/executor:debug
+    command: ["sh","-c","cat"]
+    tty: true
+    volumeMounts:
+    - name: docker-config
+      mountPath: /kaniko/.docker
+  volumes:
+  - name: docker-config
+    emptyDir: {}
+"""
+    }
+  }
+
+  options { timestamps(); disableConcurrentBuilds() }
+
+  environment {
+    EMAIL_TO = "shayca6@gmail.com"                 // ✅ פה המייל שלך
+    DISCORD_CRED_ID = "discord-webhook"            // ✅ ID של Discord credential
+    DOCKERHUB_CRED_ID = "dockerhub-creds"          // ✅ ID של DockerHub credential
+
+    DOCKERHUB_REPO = "docker.io/shayca6"           // ✅ אם המשתמש שלך שונה תשנה
+    BACKEND_IMAGE  = "${DOCKERHUB_REPO}/spotishay-backend"
+    FRONTEND_IMAGE = "${DOCKERHUB_REPO}/spotishay-frontend"
+
+    CHART_DIR = "helm/spotishay"
+    OCI_HELM_REPO = "oci://registry-1.docker.io/shayca6/helm"  // ✅ יעד ה-Helm push
+
+    GIT_SHA   = "${env.GIT_COMMIT}".take(7)
+    IMAGE_TAG = "main-${GIT_SHA}"
+  }
+
+  stages {
+    stage("Checkout") { steps { checkout scm } }
+
+    stage("Unit Tests (pytest)") {
+      steps {
+        container('python') {
+          sh """
+            set -e
+            python -m pip install --upgrade pip
+            pip install -r backend/requirements.txt
+            pip install pytest
+            pytest -q
+          """
+        }
+      }
+    }
+
+    stage("Helm lint + template") {
+      steps {
+        container('helm') {
+          sh """
+            set -e
+            helm lint ${CHART_DIR}
+            helm template spotishay ${CHART_DIR} >/dev/null
+          """
+        }
+      }
+    }
+
+    stage("Build + Push images to DockerHub") {
+      steps {
+        withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CRED_ID}", usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          sh """
+            set -e
+            mkdir -p /tmp/docker
+            cat > /tmp/docker/config.json <<EOF
+            {
+              "auths": {
+                "https://index.docker.io/v1/": {
+                  "auth": "$(echo -n ${DH_USER}:${DH_PASS} | base64 | tr -d '\\n')"
+                }
+              }
+            }
+EOF
+          """
+          container('kaniko') {
+            sh """
+              set -e
+              cp /tmp/docker/config.json /kaniko/.docker/config.json
+
+              /kaniko/executor --context ${WORKSPACE}/backend  --dockerfile ${WORKSPACE}/backend/Dockerfile  --destination ${BACKEND_IMAGE}:${IMAGE_TAG}
+              /kaniko/executor --context ${WORKSPACE}/frontend --dockerfile ${WORKSPACE}/frontend/Dockerfile --destination ${FRONTEND_IMAGE}:${IMAGE_TAG}
+            """
+          }
+        }
+      }
+    }
+
+    stage("Helm package + push (OCI)") {
+      steps {
+        withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CRED_ID}", usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          container('helm') {
+            sh """
+              set -e
+              helm package ${CHART_DIR} -d /tmp
+
+              helm registry login registry-1.docker.io -u ${DH_USER} -p ${DH_PASS}
+              CHART_TGZ=$(ls -1 /tmp/*.tgz | tail -n 1)
+
+              helm push ${CHART_TGZ} ${OCI_HELM_REPO}
+            """
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    failure {
+      script {
+        withCredentials([string(credentialsId: "${DISCORD_CRED_ID}", variable: 'DISCORD_WEBHOOK')]) {
+          sh """
+            curl -s -H 'Content-Type: application/json' -X POST \
+              -d '{"content":"❌ FAILED (main CI): ${JOB_NAME} #${BUILD_NUMBER}\\n${BUILD_URL}"}' \
+              "${DISCORD_WEBHOOK}" >/dev/null || true
+          """
+        }
+
+        emailext(
+          subject: "❌ FAILED (main CI): ${JOB_NAME} #${BUILD_NUMBER}",
+          body: "Build failed.\\nURL: ${BUILD_URL}",
+          to: "${EMAIL_TO}"
+        )
+      }
+    }
+
+    success {
+      script {
+        def prev = currentBuild.rawBuild.getPreviousBuild()
+        if (prev != null && prev.getResult() != null && prev.getResult().toString() == "FAILURE") {
+          emailext(
+            subject: "✅ RECOVERED (main CI): ${JOB_NAME} #${BUILD_NUMBER}",
+            body: "Build is back to green.\\nURL: ${BUILD_URL}",
+            to: "${EMAIL_TO}"
+          )
+        }
+      }
+    }
+  }
+}
