@@ -1,0 +1,93 @@
+pipeline {
+  agent {
+    kubernetes {
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: python
+    image: python:3.12-slim
+    command: ["sh", "-c", "cat"]
+    tty: true
+"""
+    }
+  }
+
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+  }
+
+  parameters {
+    choice(name: "ENV", choices: ["qa", "prod"], description: "Which environment to promote?")
+    string(name: "TAG", defaultValue: "", description: "Image tag to deploy (e.g. main-d47271a)")
+  }
+
+  environment {
+    GITOPS_REPO = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
+  }
+
+  stages {
+    stage("Validate") {
+      steps {
+        script {
+          if (!params.TAG?.trim()) error("TAG is required")
+          if (!(params.ENV in ["qa", "prod"])) error("ENV must be qa or prod")
+        }
+      }
+    }
+
+    stage("Update GitOps values") {
+      steps {
+        container("python") {
+          withCredentials([usernamePassword(credentialsId: "gitlab-creds", usernameVariable: "GL_USER", passwordVariable: "GL_PASS")]) {
+            sh """
+              set -e
+              rm -rf gitops
+              git clone https://$GL_USER:$GL_PASS@${GITOPS_REPO.replace("https://","")} gitops
+              cd gitops
+
+              export VALUES_PATH="apps/spotishay/${ENV}/values.yaml"
+              echo "Updating \$VALUES_PATH to TAG=${TAG}"
+
+              python - << 'PY'
+import os, sys, subprocess
+values_path = os.environ["VALUES_PATH"]
+tag = os.environ["TAG"]
+
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"], stdout=subprocess.DEVNULL)
+import yaml
+
+with open(values_path, "r") as f:
+    data = yaml.safe_load(f) or {}
+
+data.setdefault("image", {})
+data["image"].setdefault("backend", {})
+data["image"].setdefault("frontend", {})
+
+data["image"]["backend"]["tag"] = tag
+data["image"]["frontend"]["tag"] = tag
+
+with open(values_path, "w") as f:
+    yaml.safe_dump(data, f, sort_keys=False)
+
+print(f"Updated {values_path} => backend/front tag={tag}")
+PY
+
+              git add \$VALUES_PATH
+              git commit -m "${ENV.toUpperCase()}: promote to ${TAG}" || echo "No changes to commit"
+              git push origin main
+            """
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      echo "Jenkinsfile.promote finished."
+    }
+  }
+}
