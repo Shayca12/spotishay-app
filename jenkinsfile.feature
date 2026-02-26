@@ -1,20 +1,29 @@
 pipeline {
-  agent any
-
-  environment {
-    APP_NAME      = "spotishay"
-    DOCKERHUB_USER = "shayca6"          // <-- אם תשנה יוזר דוקר האב, כאן
-    EMAIL_TO      = "shayca6@gmail.com" // <-- כאן לשנות מייל
-    DISCORD_WEBHOOK = credentials('discord-webhook')
-
-    BACKEND_IMAGE  = "${DOCKERHUB_USER}/spotishay-backend"
-    FRONTEND_IMAGE = "${DOCKERHUB_USER}/spotishay-frontend"
-    IMAGE_TAG      = "${env.GIT_COMMIT}".take(7)
+  agent {
+    kubernetes {
+      defaultContainer 'python'
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+  - name: python
+    image: python:3.12-slim
+    command: ['sh', '-c', 'cat']
+    tty: true
+  - name: helm
+    image: alpine/helm:3.15.4
+    command: ['sh', '-c', 'cat']
+    tty: true
+"""
+    }
   }
 
-  options {
-    skipDefaultCheckout(false)
-    timestamps()
+  environment {
+    // ### CHANGE: שם credential של דיסקורד אצלך (ממה שראיתי זה discord-webhook)
+    DISCORD_WEBHOOK = credentials('discord-webhook')
+    // ### CHANGE: המייל שלך בלבד
+    NOTIFY_EMAIL = "shayca6@gmail.com"
   }
 
   stages {
@@ -24,31 +33,28 @@ pipeline {
 
     stage('Unit Tests (pytest)') {
       steps {
-        dir('backend') {
-          sh '''
-            python -V
-            pip install -r requirements.txt
-            pytest -q
-          '''
+        container('python') {
+          dir('backend') {
+            sh '''
+              python -V
+              pip install -r requirements.txt
+              pip install pytest
+              pytest -q
+            '''
+          }
         }
-      }
-    }
-
-    stage('Build Docker Images (no push)') {
-      steps {
-        sh """
-          docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} -f backend/Dockerfile .
-          docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} -f frontend/Dockerfile frontend
-        """
       }
     }
 
     stage('Helm Lint + Template') {
       steps {
-        sh '''
-          helm lint helm/spotishay
-          helm template spotishay helm/spotishay -f helm/spotishay/values-dev.yaml > /tmp/rendered.yaml
-        '''
+        container('helm') {
+          sh '''
+            helm version
+            helm lint helm/spotishay
+            helm template test helm/spotishay > /tmp/rendered.yaml
+          '''
+        }
       }
     }
   }
@@ -56,28 +62,38 @@ pipeline {
   post {
     failure {
       script {
-        def msg = "❌ ${env.JOB_NAME} #${env.BUILD_NUMBER} FAILED\\nBranch: ${env.BRANCH_NAME}\\nCommit: ${env.GIT_COMMIT}\\n${env.BUILD_URL}"
-        sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
-      }
-      emailext(
-        to: "${EMAIL_TO}",
-        subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} (${env.BRANCH_NAME})",
-        body: "Build failed.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
-      )
-    }
+        // דיסקורד: רק כשלון
+        sh '''
+          curl -H "Content-Type: application/json" -X POST \
+            -d "{\"content\":\"❌ ${JOB_NAME} #${BUILD_NUMBER} FAILED\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\n${BUILD_URL}\"}" \
+            "$DISCORD_WEBHOOK" || true
+        '''
 
-    success {
+        // מייל: best effort
+        emailext(
+          to: "${NOTIFY_EMAIL}",
+          subject: "FAILED: ${JOB_NAME} #${BUILD_NUMBER}",
+          body: """Build FAILED
+Job: ${JOB_NAME}
+Branch: ${BRANCH_NAME}
+Commit: ${GIT_COMMIT}
+URL: ${BUILD_URL}
+"""
+        )
+      }
+    }
+    fixed {
       script {
-        // notify only "back from failure"
-        if (currentBuild.previousBuild?.result == 'FAILURE') {
-          def msg = "✅ ${env.JOB_NAME} back to NORMAL\\nBranch: ${env.BRANCH_NAME}\\n${env.BUILD_URL}"
-          sh """curl -H "Content-Type: application/json" -X POST -d '{"content":"${msg}"}' "${DISCORD_WEBHOOK}" """
-          emailext(
-            to: "${EMAIL_TO}",
-            subject: "RECOVERED: ${env.JOB_NAME} (${env.BRANCH_NAME})",
-            body: "Build is back to normal.\\n\\nJob: ${env.JOB_NAME}\\nBranch: ${env.BRANCH_NAME}\\nURL: ${env.BUILD_URL}"
-          )
-        }
+        // חזר מכשלון -> תודיע (דרישה)
+        emailext(
+          to: "${NOTIFY_EMAIL}",
+          subject: "FIXED: ${JOB_NAME} #${BUILD_NUMBER}",
+          body: """Build FIXED (back-from-failure)
+Job: ${JOB_NAME}
+Branch: ${BRANCH_NAME}
+URL: ${BUILD_URL}
+"""
+        )
       }
     }
   }

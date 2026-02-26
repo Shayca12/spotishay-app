@@ -18,9 +18,8 @@ pipeline {
     HELM_OCI_REPO   = "oci://registry-1.docker.io/${DOCKERHUB_USER}"
   }
 
-  options {
-    timestamps()
-  }
+    options {
+        skipDefaultCheckout(false)
 
   stages {
     stage('Checkout') {
