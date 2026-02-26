@@ -26,21 +26,27 @@ spec:
   }
 
   environment {
-    DH_USER        = "shayca6"
+    // DockerHub
     BACKEND_IMAGE  = "shayca6/spotishay-backend"
     FRONTEND_IMAGE = "shayca6/spotishay-frontend"
 
-    // GitOps repo
+    // GitOps
     GITOPS_REPO       = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
-    GITOPS_VALUES_DEV = "apps/spotishay/dev/values.yaml"
+    GITOPS_VALUES_DEV = "infra/argocd/apps/spotishay/dev/values.yaml"
+
+    // Git identity for commits
+    GIT_AUTHOR_NAME  = "jenkins"
+    GIT_AUTHOR_EMAIL = "jenkins@local"
   }
 
   options {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
+    timeout(time: 30, unit: 'MINUTES')
   }
 
   stages {
+
     stage("Checkout") {
       steps {
         checkout scm
@@ -62,12 +68,12 @@ spec:
       steps {
         container("python") {
           dir("backend") {
-            sh """
+            sh '''
               set -e
               python -V
               pip install --no-cache-dir -r requirements.txt
               pytest -q
-            """
+            '''
           }
         }
       }
@@ -76,16 +82,13 @@ spec:
     stage("Build Images") {
       steps {
         container("docker") {
-          sh """
+          sh '''
             set -e
             docker version
 
             docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} backend
             docker build -t ${FRONTEND_IMAGE}:${IMAGE_TAG} frontend
-
-            docker tag ${BACKEND_IMAGE}:${IMAGE_TAG} ${BACKEND_IMAGE}:latest
-            docker tag ${FRONTEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:latest
-          """
+          '''
         }
       }
     }
@@ -93,16 +96,20 @@ spec:
     stage("Push Images (DockerHub)") {
       steps {
         container("docker") {
-          withCredentials([usernamePassword(credentialsId: "dockerhub-creds", usernameVariable: "DH_USER_CRED", passwordVariable: "DH_PASS")]) {
-            sh """
+          withCredentials([usernamePassword(credentialsId: "dockerhub-creds", usernameVariable: "DH_USER", passwordVariable: "DH_PASS")]) {
+            sh '''
               set -e
-              echo "$DH_PASS" | docker login -u "$DH_USER_CRED" --password-stdin
+              echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
 
               docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
               docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
-              docker push ${BACKEND_IMAGE}:latest
-              docker push ${FRONTEND_IMAGE}:latest
-            """
+
+              # אם אתה רוצה גם latest - תפתח את זה
+              # docker tag ${BACKEND_IMAGE}:${IMAGE_TAG} ${BACKEND_IMAGE}:latest
+              # docker tag ${FRONTEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:latest
+              # docker push ${BACKEND_IMAGE}:latest
+              # docker push ${FRONTEND_IMAGE}:latest
+            '''
           }
         }
       }
@@ -112,14 +119,24 @@ spec:
       steps {
         container("python") {
           withCredentials([usernamePassword(credentialsId: "gitlab-creds", usernameVariable: "GL_USER", passwordVariable: "GL_PASS")]) {
-            sh """
+            sh '''
               set -e
+
+              # Install git (python:slim doesn't include it)
+              apt-get update -y >/dev/null
+              apt-get install -y git >/dev/null
+
               rm -rf gitops
-              git clone https://$GL_USER:$GL_PASS@${GITOPS_REPO.replace("https://","")} gitops
+              git clone "https://${GL_USER}:${GL_PASS}@gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git" gitops
               cd gitops
 
+              git config user.name  "${GIT_AUTHOR_NAME}"
+              git config user.email "${GIT_AUTHOR_EMAIL}"
+
+              # Update values.yaml tags (backend + frontend)
               python - << 'PY'
 import os, sys, subprocess
+
 values_path = os.environ["GITOPS_VALUES_DEV"]
 tag = os.environ["IMAGE_TAG"]
 
@@ -143,10 +160,14 @@ print(f"Updated {values_path} => backend/front tag={tag}")
 PY
 
               git status --porcelain
-              git add ${GITOPS_VALUES_DEV}
+
+              git add "${GITOPS_VALUES_DEV}"
+
+              # אם אין שינוי - לא יפיל את הבילד
               git commit -m "DEV: bump images to ${IMAGE_TAG}" || echo "No changes to commit"
+
               git push origin main
-            """
+            '''
           }
         }
       }
