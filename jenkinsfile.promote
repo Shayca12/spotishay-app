@@ -27,10 +27,6 @@ spec:
 
   environment {
     GITOPS_REPO = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
-
-    // ✅ לפי המבנה שלך בגיטאופס (כמו בתמונה)
-    VALUES_PATH_QA   = "infra/argocd/apps/spotishay/qa/values.yaml"
-    VALUES_PATH_PROD = "infra/argocd/apps/spotishay/prod/values.yaml"
   }
 
   stages {
@@ -58,7 +54,7 @@ spec:
               set -euo pipefail
               export DEBIAN_FRONTEND=noninteractive
 
-              # ✅ git לא קיים ב-python:slim
+              # python:slim מגיע בלי git
               apt-get update -y
               apt-get install -y git ca-certificates
 
@@ -70,7 +66,7 @@ spec:
               git config user.name  "jenkins"
               git config user.email "jenkins@local"
 
-              # ✅ לבחור את ה-values הנכון לפי ENV
+              # לבחור values לפי ENV (פרמטר של ג'נקינס)
               if [ "${ENV}" = "qa" ]; then
                 export VALUES_PATH="infra/argocd/apps/spotishay/qa/values.yaml"
               else
@@ -81,12 +77,14 @@ spec:
 
               python - << 'PY'
 import os, sys, subprocess
-
 values_path = os.environ["VALUES_PATH"]
 tag = os.environ["TAG"].strip()
 
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"],
-                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+subprocess.check_call(
+    [sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+)
+
 import yaml
 
 with open(values_path, "r") as f:
@@ -108,10 +106,12 @@ PY
               git status --porcelain
               git add "${VALUES_PATH}"
 
-              # אם אין שינוי – לא להפיל את הבילד
-              git commit -m "${ENV^^}: promote to ${TAG}" || echo "No changes to commit"
+              # בלי bash: נעשה uppercase עם tr
+              ENV_UPPER="$(echo "$ENV" | tr '[:lower:]' '[:upper:]')"
 
-              # ✅ push ל-main של gitops
+              # אם אין שינוי – לא להפיל בילד
+              git commit -m "${ENV_UPPER}: promote to ${TAG}" || echo "No changes to commit"
+
               git push origin main
             '''
           }
