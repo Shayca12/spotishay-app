@@ -4,4 +4,4 @@ health_bp = Blueprint("health", __name__)
 
 @health_bp.get("/healthz")
 def healthz():
-    return "ok and amir is amazing", 200
+    return "ok Topzaz is a Beautiful boy, and everyone like", 200
