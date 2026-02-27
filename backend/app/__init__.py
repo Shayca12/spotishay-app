@@ -4,6 +4,8 @@ from app.config import Config
 from app.db.connection import init_db, close_db
 from app.features.auth_service import AuthService
 
+from app.metrics import setup_metrics  # ✅ NEW
+
 
 def create_app(config=None):
     app = Flask(__name__)
@@ -28,6 +30,9 @@ def create_app(config=None):
     app.register_blueprint(songs_bp)
     app.register_blueprint(playlists_bp)
     app.register_blueprint(health_bp)
+
+    # ✅ Prometheus metrics endpoint + instrumentation
+    setup_metrics(app)
 
     @app.teardown_appcontext
     def shutdown(exception=None):
