@@ -2,10 +2,15 @@ apiVersion: v1
 kind: Service
 metadata:
   name: spotishay-backend
+  labels:
+    app: spotishay-backend
+    app.kubernetes.io/name: spotishay-backend
+    app.kubernetes.io/part-of: spotishay
 spec:
   selector:
     app: spotishay-backend
   ports:
-    - port: 5000
+    - name: http
+      port: 5000
       targetPort: 5000
   type: ClusterIP
