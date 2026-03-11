@@ -127,3 +127,56 @@ def test_register_rate_limit(client):
         register_user(client, email=f"user{i}@example.com")
     response = register_user(client, email="one-more@example.com")
     assert response.status_code == 429
+
+
+# --- Profile Tests ---
+
+def test_update_profile_success(client, auth_headers):
+    response = client.put("/api/auth/profile", json={"display_name": "New Name"}, headers=auth_headers)
+    assert response.status_code == 200
+    assert response.get_json()["display_name"] == "New Name"
+
+
+def test_update_profile_empty_name(client, auth_headers):
+    response = client.put("/api/auth/profile", json={"display_name": ""}, headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_update_profile_unauthorized(client):
+    response = client.put("/api/auth/profile", json={"display_name": "Test"})
+    assert response.status_code == 401
+
+
+# --- Avatar Tests ---
+
+def test_upload_avatar_success(client, auth_headers):
+    import io
+    # Create a minimal valid PNG (1x1 pixel)
+    png_data = (
+        b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01'
+        b'\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00'
+        b'\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00'
+        b'\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82'
+    )
+    data = {"avatar": (io.BytesIO(png_data), "test.png", "image/png")}
+    response = client.post("/api/auth/avatar", headers=auth_headers, data=data, content_type="multipart/form-data")
+    assert response.status_code == 200
+    assert "avatar_id" in response.get_json()
+
+
+def test_upload_avatar_no_file(client, auth_headers):
+    response = client.post("/api/auth/avatar", headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_get_avatar_not_found(client):
+    response = client.get("/api/auth/avatar/000000000000000000000000")
+    assert response.status_code == 404
+
+
+def test_avatar_url_in_me(client, auth_headers):
+    response = client.get("/api/auth/me", headers=auth_headers)
+    data = response.get_json()
+    # avatar_url should be None when no avatar uploaded
+    assert "avatar_url" in data
+    assert data["avatar_url"] is None

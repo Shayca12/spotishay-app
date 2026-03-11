@@ -38,3 +38,20 @@ class UserRepo:
         result = UserRepo.collection().insert_one(user)
         user["_id"] = result.inserted_id
         return user
+
+    @staticmethod
+    def update_user(user_id, fields):
+        """Update user fields. Returns updated user document."""
+        UserRepo.collection().update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": fields}
+        )
+        return UserRepo.find_by_id(user_id)
+
+    @staticmethod
+    def set_avatar(user_id, avatar_id):
+        """Set GridFS avatar file ID on user document."""
+        UserRepo.collection().update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": {"avatar_id": avatar_id}}
+        )
