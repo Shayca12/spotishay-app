@@ -19,8 +19,19 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  const login = async (username, password) => {
-    const res = await api.post('/auth/login', { username, password })
+  const login = async (email, password) => {
+    const res = await api.post('/auth/login', { email, password })
+    localStorage.setItem('token', res.data.token)
+    const me = await api.get('/auth/me')
+    setUser(me.data)
+  }
+
+  const register = async (email, password, displayName) => {
+    const res = await api.post('/auth/register', {
+      email,
+      password,
+      display_name: displayName || undefined,
+    })
     localStorage.setItem('token', res.data.token)
     const me = await api.get('/auth/me')
     setUser(me.data)
@@ -32,7 +43,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   )
