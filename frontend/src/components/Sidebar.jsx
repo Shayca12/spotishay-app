@@ -174,7 +174,7 @@ export default function Sidebar() {
               </div>
               <div style={styles.listItemText}>
                 <div style={{ color: '#fff', fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pl.name}</div>
-                <div style={{ color: '#b3b3b3', fontSize: 12 }}>Playlist · {pl.songs?.length || 0} songs</div>
+                <div style={{ color: '#b3b3b3', fontSize: 12 }}>Playlist · {pl.song_count || pl.songs?.length || 0} songs</div>
               </div>
             </Link>
           ))}

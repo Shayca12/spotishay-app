@@ -53,9 +53,9 @@ def delete_playlist(playlist_id):
 @jwt_required
 def add_song(playlist_id):
     data = request.get_json()
-    if not data or not data.get("song_id"):
-        return jsonify({"error": "song_id is required"}), 400
-    playlist = PlaylistService.add_song(playlist_id, data["song_id"])
+    if not data or not data.get("track_data"):
+        return jsonify({"error": "track_data is required"}), 400
+    playlist = PlaylistService.add_song(playlist_id, data["track_data"])
     return jsonify(playlist)
 
 

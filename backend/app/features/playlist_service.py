@@ -5,7 +5,11 @@ from app.models import serialize_doc, serialize_docs
 class PlaylistService:
     @staticmethod
     def get_all_playlists():
-        return serialize_docs(PlaylistRepo.find_all())
+        playlists = serialize_docs(PlaylistRepo.find_all())
+        # Add song_count for list view
+        for p in playlists:
+            p["song_count"] = len(p.get("songs", []))
+        return playlists
 
     @staticmethod
     def get_playlist(playlist_id):
@@ -27,8 +31,8 @@ class PlaylistService:
         PlaylistRepo.delete(playlist_id)
 
     @staticmethod
-    def add_song(playlist_id, song_id):
-        playlist = PlaylistRepo.add_song(playlist_id, song_id)
+    def add_song(playlist_id, track_data):
+        playlist = PlaylistRepo.add_song(playlist_id, track_data)
         return serialize_doc(playlist)
 
     @staticmethod

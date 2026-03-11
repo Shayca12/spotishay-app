@@ -33,7 +33,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
       setLiked(false)
       showToast('Removed from Liked Songs')
     } else {
-      await api.post(`/songs/${currentSong.id}/like`)
+      await api.post(`/songs/${currentSong.id}/like`, { track_data: currentSong })
       setLiked(true)
       showToast('Added to Liked Songs')
     }
@@ -75,7 +75,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
             <div style={styles.meta}>
               <div
                 style={styles.songTitle}
-                onClick={() => navigate(`/album/${encodeURIComponent(currentSong.album)}`)}
+                onClick={() => currentSong.album_id && navigate(`/album/${currentSong.album_id}`)}
               >
                 {currentSong.title}
               </div>
@@ -84,7 +84,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
                   ...styles.songArtist,
                   ...(error ? { color: '#f15e6c' } : {}),
                 }}
-                onClick={() => !error && navigate(`/artist/${encodeURIComponent(currentSong.artist)}`)}
+                onClick={() => !error && currentSong.artist_id && navigate(`/artist/${currentSong.artist_id}`)}
               >
                 {error || currentSong.artist}
               </div>

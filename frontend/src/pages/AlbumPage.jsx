@@ -2,30 +2,24 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import SongList from '../components/SongList'
-import Card from '../components/Card'
 import { usePlayer } from '../context/PlayerContext'
 import { extractColor } from '../utils/colorExtract'
 
 export default function AlbumPage() {
-  const { name } = useParams()
+  const { id } = useParams()
   const navigate = useNavigate()
   const { playSong } = usePlayer()
   const [album, setAlbum] = useState(null)
-  const [moreAlbums, setMoreAlbums] = useState([])
   const [bgColor, setBgColor] = useState('#535353')
 
   useEffect(() => {
-    api.get(`/songs/albums/${encodeURIComponent(name)}`).then((res) => {
+    api.get(`/songs/spotify/album/${id}`).then((res) => {
       setAlbum(res.data)
       if (res.data.cover_art) {
         extractColor(res.data.cover_art).then(setBgColor)
       }
     })
-    // Fetch more albums by same artist
-    api.get('/songs/albums').then((res) => {
-      setMoreAlbums(res.data.filter((a) => a.name !== name))
-    }).catch(() => {})
-  }, [name])
+  }, [id])
 
   if (!album) {
     return (
@@ -74,13 +68,13 @@ export default function AlbumPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span
                 style={{ color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
-                onClick={() => navigate(`/artist/${encodeURIComponent(album.artist)}`)}
+                onClick={() => navigate(`/artist/${album.artist_id}`)}
               >
                 {album.artist}
               </span>
               <span style={{ color: 'rgba(255,255,255,0.5)' }}>·</span>
               <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>
-                {album.songs.length} songs, {formatTotal()}
+                {album.release_date?.split('-')[0]} · {album.songs.length} songs, {formatTotal()}
               </span>
             </div>
           </div>
@@ -98,27 +92,6 @@ export default function AlbumPage() {
       <div style={{ padding: '0 8px' }}>
         <SongList songs={album.songs} showAlbum={false} source={album.name} />
       </div>
-
-      {/* More by artist */}
-      {moreAlbums.length > 0 && (
-        <div style={{ padding: '32px 24px' }}>
-          <h3 style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 16 }}>
-            More by {album.artist}
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 16 }}>
-            {moreAlbums.filter((a) => a.artist === album.artist).slice(0, 6).map((a) => (
-              <Card
-                key={a.name}
-                title={a.name}
-                subtitle={a.artist}
-                image={a.cover_art}
-                songs={a.songs}
-                onClick={() => navigate(`/album/${encodeURIComponent(a.name)}`)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

@@ -21,20 +21,20 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
     api.get('/songs/liked/ids').then((res) => setLikedIds(new Set(res.data))).catch(() => {})
   }, [])
 
-  const toggleLike = async (songId) => {
-    if (likedIds.has(songId)) {
-      await api.delete(`/songs/${songId}/like`)
-      setLikedIds((s) => { const n = new Set(s); n.delete(songId); return n })
+  const toggleLike = async (song) => {
+    if (likedIds.has(song.id)) {
+      await api.delete(`/songs/${song.id}/like`)
+      setLikedIds((s) => { const n = new Set(s); n.delete(song.id); return n })
       showToast('Removed from Liked Songs')
     } else {
-      await api.post(`/songs/${songId}/like`)
-      setLikedIds((s) => new Set(s).add(songId))
+      await api.post(`/songs/${song.id}/like`, { track_data: song })
+      setLikedIds((s) => new Set(s).add(song.id))
       showToast('Added to Liked Songs')
     }
   }
 
-  const addToPlaylist = async (playlistId, songId, playlistName) => {
-    await api.post(`/playlists/${playlistId}/songs`, { song_id: songId })
+  const addToPlaylist = async (playlistId, song, playlistName) => {
+    await api.post(`/playlists/${playlistId}/songs`, { track_data: song })
     showToast(`Added to ${playlistName}`)
   }
 
@@ -78,13 +78,13 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
       label: 'Add to Playlist',
       submenu: playlists.map((pl) => ({
         label: pl.name,
-        onClick: () => addToPlaylist(pl.id, song.id, pl.name),
+        onClick: () => addToPlaylist(pl.id, song, pl.name),
       })),
     },
     {
       icon: likedIds.has(song.id) ? '&#10084;' : '&#9825;',
       label: likedIds.has(song.id) ? 'Remove from Liked Songs' : 'Save to Liked Songs',
-      onClick: () => toggleLike(song.id),
+      onClick: () => toggleLike(song),
     },
     {
       icon: '&#9654;',
@@ -95,12 +95,12 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
     {
       icon: '&#128100;',
       label: 'Go to Artist',
-      onClick: () => navigate(`/artist/${encodeURIComponent(song.artist)}`),
+      onClick: () => song.artist_id && navigate(`/artist/${song.artist_id}`),
     },
     {
       icon: '&#128191;',
       label: 'Go to Album',
-      onClick: () => navigate(`/album/${encodeURIComponent(song.album)}`),
+      onClick: () => song.album_id && navigate(`/album/${song.album_id}`),
     },
     ...(onRemove ? [
       { divider: true },
@@ -234,7 +234,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
                   }}
-                  onClick={(e) => { e.stopPropagation(); navigate(`/artist/${encodeURIComponent(song.artist)}`) }}
+                  onClick={(e) => { e.stopPropagation(); song.artist_id && navigate(`/artist/${song.artist_id}`) }}
                 >
                   {song.artist}
                 </div>
@@ -253,7 +253,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
                   whiteSpace: 'nowrap',
                   cursor: 'pointer',
                 }}
-                onClick={() => navigate(`/album/${encodeURIComponent(song.album)}`)}
+                onClick={() => song.album_id && navigate(`/album/${song.album_id}`)}
               >
                 {song.album}
               </div>
@@ -270,7 +270,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
             <div style={{ width: 32, display: 'flex', justifyContent: 'center' }}>
               {(isHover || isLiked) && (
                 <button
-                  onClick={(e) => { e.stopPropagation(); toggleLike(song.id) }}
+                  onClick={(e) => { e.stopPropagation(); toggleLike(song) }}
                   className={isLiked ? 'heart-animate' : ''}
                   style={{
                     background: 'none',

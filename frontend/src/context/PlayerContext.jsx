@@ -15,7 +15,6 @@ export function PlayerProvider({ children }) {
   const [queueSource, setQueueSource] = useState('')
   const [error, setError] = useState(null)
   const audioRef = useRef(new Audio())
-  const blobUrlRef = useRef(null)
 
   // Use refs for callback values to avoid re-registering event listeners
   const stateRef = useRef({ queue: [], manualQueue: [], currentIndex: -1, repeat: 'off', shuffle: false })
@@ -23,36 +22,21 @@ export function PlayerProvider({ children }) {
 
   const currentSong = currentIndex >= 0 ? queue[currentIndex] : null
 
-  const cleanupBlobUrl = useCallback(() => {
-    if (blobUrlRef.current) {
-      URL.revokeObjectURL(blobUrlRef.current)
-      blobUrlRef.current = null
-    }
-  }, [])
-
   const loadAndPlay = useCallback(async (song) => {
-    const token = localStorage.getItem('token')
     const audio = audioRef.current
     setError(null)
 
     // Stop current playback
     audio.pause()
-    cleanupBlobUrl()
+
+    if (!song.preview_url) {
+      setError('No preview available')
+      setIsPlaying(false)
+      return
+    }
 
     try {
-      // Fetch audio as blob with auth header (not token in URL)
-      const response = await fetch(`/api/songs/${song.id}/stream`, {
-        headers: { 'Authorization': `Bearer ${token}` },
-      })
-
-      if (!response.ok) {
-        throw new Error(response.status === 404 ? 'Song not found' : 'Failed to load song')
-      }
-
-      const blob = await response.blob()
-      const blobUrl = URL.createObjectURL(blob)
-      blobUrlRef.current = blobUrl
-      audio.src = blobUrl
+      audio.src = song.preview_url
 
       // Wait for audio to be ready, then play
       await new Promise((resolve, reject) => {
@@ -81,7 +65,7 @@ export function PlayerProvider({ children }) {
       setError(err.message || 'Playback failed')
       setIsPlaying(false)
     }
-  }, [cleanupBlobUrl])
+  }, [])
 
   const handleEnded = useCallback(() => {
     const { queue: q, manualQueue: mq, currentIndex: ci, repeat: r, shuffle: sh } = stateRef.current
@@ -160,7 +144,6 @@ export function PlayerProvider({ children }) {
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('error', onError)
       audio.pause()
-      cleanupBlobUrl()
     }
   }, []) // Run once on mount
 

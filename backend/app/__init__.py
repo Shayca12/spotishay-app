@@ -11,7 +11,6 @@ def create_app(config=None):
 
     app.config.from_object(config or Config)
     app.config["JWT_SECRET"] = app.config.get("JWT_SECRET", Config.JWT_SECRET)
-    app.config["MUSIC_FOLDER"] = app.config.get("MUSIC_FOLDER", Config.MUSIC_FOLDER)
 
     CORS(app)
 

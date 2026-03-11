@@ -12,8 +12,6 @@ export default function PlaylistPage() {
   const { playSong } = usePlayer()
   const { showToast } = useToast()
   const [playlist, setPlaylist] = useState(null)
-  const [allSongs, setAllSongs] = useState([])
-  const [playlistSongs, setPlaylistSongs] = useState([])
   const [bgColor, setBgColor] = useState('#535353')
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState('')
@@ -26,23 +24,14 @@ export default function PlaylistPage() {
       setPlaylist(res.data)
       setEditName(res.data.name)
       setEditDesc(res.data.description || '')
-    })
-    api.get('/songs').then((res) => setAllSongs(res.data))
-  }, [id])
-
-  useEffect(() => {
-    if (playlist && allSongs.length > 0) {
-      const songs = playlist.songs
-        .map((sid) => allSongs.find((s) => s.id === sid))
-        .filter(Boolean)
-      setPlaylistSongs(songs)
-      // Extract color from first song's cover
-      const firstCover = songs[0]?.cover_art
+      const firstCover = res.data.songs?.[0]?.cover_art
       if (firstCover) {
         extractColor(firstCover).then(setBgColor)
       }
-    }
-  }, [playlist, allSongs])
+    })
+  }, [id])
+
+  const songs = playlist?.songs || []
 
   const removeSong = async (songId) => {
     const res = await api.delete(`/playlists/${id}/songs/${songId}`)
@@ -64,19 +53,19 @@ export default function PlaylistPage() {
   }
 
   const handlePlayAll = () => {
-    if (playlistSongs.length > 0) {
-      playSong(playlistSongs[0], playlistSongs, playlist.name)
+    if (songs.length > 0) {
+      playSong(songs[0], songs, playlist.name)
     }
   }
 
   const filteredSongs = searchFilter
-    ? playlistSongs.filter((s) =>
-        s.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
-        s.artist.toLowerCase().includes(searchFilter.toLowerCase())
+    ? songs.filter((s) =>
+        s.title?.toLowerCase().includes(searchFilter.toLowerCase()) ||
+        s.artist?.toLowerCase().includes(searchFilter.toLowerCase())
       )
-    : playlistSongs
+    : songs
 
-  const totalDuration = playlistSongs.reduce((sum, s) => sum + (s.duration || 0), 0)
+  const totalDuration = songs.reduce((sum, s) => sum + (s.duration || 0), 0)
   const formatTotal = () => {
     const h = Math.floor(totalDuration / 3600)
     const m = Math.floor((totalDuration % 3600) / 60)
@@ -102,8 +91,8 @@ export default function PlaylistPage() {
       }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24 }}>
           <div style={styles.cover}>
-            {playlistSongs[0]?.cover_art ? (
-              <img src={playlistSongs[0].cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {songs[0]?.cover_art ? (
+              <img src={songs[0].cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <span style={{ fontSize: 64, color: '#535353' }}>&#9835;</span>
             )}
@@ -122,7 +111,7 @@ export default function PlaylistPage() {
               <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14, marginBottom: 8 }}>{playlist.description}</p>
             )}
             <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>
-              {playlistSongs.length} songs, {formatTotal()}
+              {songs.length} songs, {formatTotal()}
             </p>
           </div>
         </div>
@@ -135,7 +124,7 @@ export default function PlaylistPage() {
         gap: 16,
         padding: '16px 24px',
       }}>
-        <button onClick={handlePlayAll} style={styles.playBtn} disabled={playlistSongs.length === 0}>
+        <button onClick={handlePlayAll} style={styles.playBtn} disabled={songs.length === 0}>
           <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor"><path d="M3 1.713a.7.7 0 0 1 1.05-.607l10.89 6.288a.7.7 0 0 1 0 1.212L4.05 14.894A.7.7 0 0 1 3 14.288V1.713z"/></svg>
         </button>
         <button
@@ -170,10 +159,10 @@ export default function PlaylistPage() {
 
       {/* Tracks */}
       <div style={{ padding: '0 8px' }}>
-        {playlistSongs.length === 0 ? (
+        {songs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-secondary)' }}>
             <p style={{ fontSize: 16, marginBottom: 8 }}>This playlist is empty</p>
-            <p style={{ fontSize: 14 }}>Find songs to add from the home or search page.</p>
+            <p style={{ fontSize: 14 }}>Find songs to add from the search page.</p>
           </div>
         ) : (
           <SongList

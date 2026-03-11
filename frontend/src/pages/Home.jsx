@@ -4,40 +4,22 @@ import api from '../services/api'
 import Card from '../components/Card'
 import CardRow from '../components/CardRow'
 import { usePlayer } from '../context/PlayerContext'
-import { useToast } from '../context/ToastContext'
 
 export default function Home() {
-  const [songs, setSongs] = useState([])
+  const [featured, setFeatured] = useState([])
+  const [newReleases, setNewReleases] = useState([])
   const [playlists, setPlaylists] = useState([])
-  const [albums, setAlbums] = useState([])
-  const [artists, setArtists] = useState([])
-  const [scanning, setScanning] = useState(false)
-  const [scanResult, setScanResult] = useState(null)
+  const [spotifyError, setSpotifyError] = useState(null)
   const { playSong } = usePlayer()
-  const { showToast } = useToast()
   const navigate = useNavigate()
 
-  const fetchAll = () => {
-    api.get('/songs').then((res) => setSongs(res.data))
-    api.get('/playlists').then((res) => setPlaylists(res.data))
-    api.get('/songs/albums').then((res) => setAlbums(res.data)).catch(() => {})
-    api.get('/songs/artists').then((res) => setArtists(res.data)).catch(() => {})
-  }
-
-  useEffect(() => { fetchAll() }, [])
-
-  const handleScan = async () => {
-    setScanning(true)
-    setScanResult(null)
-    try {
-      const res = await api.post('/songs/scan')
-      setScanResult(res.data)
-      showToast(`Scan complete: ${res.data.added} added, ${res.data.skipped} skipped`)
-      fetchAll()
-    } finally {
-      setScanning(false)
-    }
-  }
+  useEffect(() => {
+    api.get('/songs/spotify/featured').then((res) => setFeatured(res.data)).catch((err) => {
+      setSpotifyError('Could not connect to Spotify. Check your API credentials.')
+    })
+    api.get('/songs/spotify/new-releases').then((res) => setNewReleases(res.data)).catch(() => {})
+    api.get('/playlists').then((res) => setPlaylists(res.data)).catch(() => {})
+  }, [])
 
   const getGreeting = () => {
     const h = new Date().getHours()
@@ -46,48 +28,40 @@ export default function Home() {
     return 'Good evening'
   }
 
-  // Quick picks from playlists and albums
+  // Quick picks from user playlists and featured
   const quickPicks = [
     ...playlists.slice(0, 4).map((pl) => ({
       id: `pl-${pl.id}`,
       name: pl.name,
-      image: null,
+      image: pl.songs?.[0]?.cover_art || null,
       path: `/playlist/${pl.id}`,
     })),
-    ...albums.slice(0, 4).map((a) => ({
-      id: `al-${a.name}`,
-      name: a.name,
-      image: a.cover_art,
-      path: `/album/${encodeURIComponent(a.name)}`,
+    ...featured.slice(0, 4).map((fp) => ({
+      id: `sp-${fp.id}`,
+      name: fp.name,
+      image: fp.image,
+      path: `/spotify-playlist/${fp.id}`,
     })),
   ].slice(0, 8)
 
   return (
     <div style={{ padding: '0 24px 24px', minHeight: '100%' }}>
-      {/* Greeting + Scan */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: '16px 0 24px',
-      }}>
+      {/* Greeting */}
+      <div style={{ padding: '16px 0 24px' }}>
         <h1 style={{ fontSize: 28, fontWeight: 700, color: '#fff' }}>{getGreeting()}</h1>
-        <button onClick={handleScan} disabled={scanning} style={scanBtnStyle}>
-          {scanning ? 'Scanning...' : '+ Scan Music Folder'}
-        </button>
       </div>
 
-      {scanResult && (
+      {spotifyError && (
         <div style={{
-          background: 'rgba(29, 185, 84, 0.1)',
-          border: '1px solid rgba(29, 185, 84, 0.2)',
+          background: 'rgba(241, 94, 108, 0.1)',
+          border: '1px solid rgba(241, 94, 108, 0.3)',
           borderRadius: 8,
-          padding: '10px 16px',
+          padding: '12px 16px',
           marginBottom: 24,
-          color: 'var(--accent-green)',
+          color: '#f15e6c',
           fontSize: 14,
         }}>
-          Added {scanResult.added} song(s), skipped {scanResult.skipped}
+          {spotifyError}
         </div>
       )}
 
@@ -132,85 +106,60 @@ export default function Home() {
         </div>
       )}
 
-      {/* Song rows */}
-      {songs.length === 0 ? (
+      {/* Featured Playlists from Spotify */}
+      {featured.length > 0 && (
+        <CardRow title="Featured Playlists">
+          {featured.slice(0, 6).map((fp) => (
+            <Card
+              key={fp.id}
+              title={fp.name}
+              subtitle={fp.description}
+              image={fp.image}
+              onClick={() => navigate(`/spotify-playlist/${fp.id}`)}
+            />
+          ))}
+        </CardRow>
+      )}
+
+      {/* New Releases */}
+      {newReleases.length > 0 && (
+        <CardRow title="New Releases">
+          {newReleases.slice(0, 6).map((album) => (
+            <Card
+              key={album.id}
+              title={album.name}
+              subtitle={album.artist}
+              image={album.cover_art}
+              onClick={() => navigate(`/album/${album.id}`)}
+            />
+          ))}
+        </CardRow>
+      )}
+
+      {/* User Playlists */}
+      {playlists.length > 0 && (
+        <CardRow title="Your Playlists">
+          {playlists.map((pl) => (
+            <Card
+              key={pl.id}
+              title={pl.name}
+              subtitle={`${pl.song_count || pl.songs?.length || 0} songs`}
+              image={pl.songs?.[0]?.cover_art || null}
+              onClick={() => navigate(`/playlist/${pl.id}`)}
+            />
+          ))}
+        </CardRow>
+      )}
+
+      {/* Empty state */}
+      {featured.length === 0 && newReleases.length === 0 && playlists.length === 0 && !spotifyError && (
         <div style={{ textAlign: 'center', paddingTop: 64, color: 'var(--text-secondary)' }}>
-          <p style={{ fontSize: 20, fontWeight: 600, color: '#fff', marginBottom: 8 }}>Your library is empty</p>
-          <p style={{ fontSize: 14 }}>Drop MP3 files into <code style={{ background: '#282828', padding: '2px 6px', borderRadius: 4 }}>backend/music/</code> and click "Scan Music Folder"</p>
+          <p style={{ fontSize: 20, fontWeight: 600, color: '#fff', marginBottom: 8 }}>Welcome to Spotishay</p>
+          <p style={{ fontSize: 14 }}>Search for music to start listening</p>
         </div>
-      ) : (
-        <>
-          {albums.length > 0 && (
-            <CardRow title="Albums">
-              {albums.slice(0, 6).map((album) => (
-                <Card
-                  key={album.name}
-                  title={album.name}
-                  subtitle={album.artist}
-                  image={album.cover_art}
-                  songs={album.songs}
-                  onClick={() => navigate(`/album/${encodeURIComponent(album.name)}`)}
-                />
-              ))}
-            </CardRow>
-          )}
-
-          {artists.length > 0 && (
-            <CardRow title="Artists">
-              {artists.slice(0, 6).map((artist) => (
-                <Card
-                  key={artist.name}
-                  title={artist.name}
-                  subtitle={`${artist.song_count} songs`}
-                  image={artist.cover_art}
-                  roundImage
-                  onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
-                />
-              ))}
-            </CardRow>
-          )}
-
-          {playlists.length > 0 && (
-            <CardRow title="Your Playlists">
-              {playlists.map((pl) => (
-                <Card
-                  key={pl.id}
-                  title={pl.name}
-                  subtitle={`${pl.songs?.length || 0} songs`}
-                  onClick={() => navigate(`/playlist/${pl.id}`)}
-                />
-              ))}
-            </CardRow>
-          )}
-
-          <CardRow title="All Songs">
-            {songs.slice(0, 6).map((song) => (
-              <Card
-                key={song.id}
-                title={song.title}
-                subtitle={song.artist}
-                image={song.cover_art}
-                songs={[song]}
-                onClick={() => playSong(song, songs, 'All Songs')}
-              />
-            ))}
-          </CardRow>
-        </>
       )}
     </div>
   )
-}
-
-const scanBtnStyle = {
-  background: 'rgba(255,255,255,0.07)',
-  color: '#fff',
-  border: 'none',
-  borderRadius: 24,
-  padding: '10px 24px',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-  transition: 'background 0.15s',
 }
 
 const quickPickStyle = {

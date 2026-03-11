@@ -41,7 +41,7 @@ export default function NowPlaying() {
         <div style={styles.title}>{currentSong.title}</div>
         <div
           style={styles.artist}
-          onClick={() => navigate(`/artist/${encodeURIComponent(currentSong.artist)}`)}
+          onClick={() => currentSong.artist_id && navigate(`/artist/${currentSong.artist_id}`)}
         >
           {currentSong.artist}
         </div>
