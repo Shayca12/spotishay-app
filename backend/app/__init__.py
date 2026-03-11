@@ -11,7 +11,6 @@ def create_app(config=None):
 
     app.config.from_object(config or Config)
     app.config["JWT_SECRET"] = app.config.get("JWT_SECRET", Config.JWT_SECRET)
-    app.config["MUSIC_FOLDER"] = app.config.get("MUSIC_FOLDER", Config.MUSIC_FOLDER)
 
     CORS(app)
 
@@ -25,11 +24,13 @@ def create_app(config=None):
     from app.routes.songs import songs_bp
     from app.routes.playlists import playlists_bp
     from app.routes.health import health_bp
+    from app.routes.ai import ai_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(songs_bp)
     app.register_blueprint(playlists_bp)
     app.register_blueprint(health_bp)
+    app.register_blueprint(ai_bp)
 
     # ✅ Prometheus metrics endpoint + instrumentation
     setup_metrics(app)

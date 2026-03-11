@@ -2,37 +2,36 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import SongList from '../components/SongList'
-import Card from '../components/Card'
 import { usePlayer } from '../context/PlayerContext'
 import { extractColor } from '../utils/colorExtract'
 
 export default function AlbumPage() {
-  const { name } = useParams()
+  const { id } = useParams()
   const navigate = useNavigate()
   const { playSong } = usePlayer()
   const [album, setAlbum] = useState(null)
-  const [moreAlbums, setMoreAlbums] = useState([])
   const [bgColor, setBgColor] = useState('#535353')
 
   useEffect(() => {
-    api.get(`/songs/albums/${encodeURIComponent(name)}`).then((res) => {
+    api.get(`/songs/spotify/album/${id}`).then((res) => {
       setAlbum(res.data)
       if (res.data.cover_art) {
         extractColor(res.data.cover_art).then(setBgColor)
       }
     })
-    // Fetch more albums by same artist
-    api.get('/songs/albums').then((res) => {
-      setMoreAlbums(res.data.filter((a) => a.name !== name))
-    }).catch(() => {})
-  }, [name])
+  }, [id])
 
   if (!album) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="skeleton" style={{ width: 220, height: 220, marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: 300, height: 32, marginBottom: 8 }} />
-        <div className="skeleton" style={{ width: 200, height: 20 }} />
+      <div style={{ padding: '64px 24px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24 }}>
+          <div className="skeleton" style={{ width: 220, height: 220, borderRadius: 6, flexShrink: 0 }} />
+          <div>
+            <div className="skeleton" style={{ width: 80, height: 14, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 300, height: 40, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 200, height: 16 }} />
+          </div>
+        </div>
       </div>
     )
   }
@@ -61,7 +60,9 @@ export default function AlbumPage() {
             {album.cover_art ? (
               <img src={album.cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
-              <span style={{ fontSize: 64, color: '#535353' }}>&#9835;</span>
+              <svg width="64" height="64" viewBox="0 0 16 16" fill="var(--text-subdued)">
+                <path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/>
+              </svg>
             )}
           </div>
           <div>
@@ -74,13 +75,13 @@ export default function AlbumPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span
                 style={{ color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
-                onClick={() => navigate(`/artist/${encodeURIComponent(album.artist)}`)}
+                onClick={() => navigate(`/artist/${album.artist_id}`)}
               >
                 {album.artist}
               </span>
               <span style={{ color: 'rgba(255,255,255,0.5)' }}>·</span>
               <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>
-                {album.songs.length} songs, {formatTotal()}
+                {album.release_date?.split('-')[0]} · {album.songs.length} songs, {formatTotal()}
               </span>
             </div>
           </div>
@@ -98,27 +99,6 @@ export default function AlbumPage() {
       <div style={{ padding: '0 8px' }}>
         <SongList songs={album.songs} showAlbum={false} source={album.name} />
       </div>
-
-      {/* More by artist */}
-      {moreAlbums.length > 0 && (
-        <div style={{ padding: '32px 24px' }}>
-          <h3 style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 16 }}>
-            More by {album.artist}
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 16 }}>
-            {moreAlbums.filter((a) => a.artist === album.artist).slice(0, 6).map((a) => (
-              <Card
-                key={a.name}
-                title={a.name}
-                subtitle={a.artist}
-                image={a.cover_art}
-                songs={a.songs}
-                onClick={() => navigate(`/album/${encodeURIComponent(a.name)}`)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

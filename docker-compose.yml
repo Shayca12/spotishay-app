@@ -10,6 +10,10 @@ services:
     container_name: spoti-backend
     environment:
       MONGO_URI: mongodb://mongo:27017/spotishay
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     depends_on:
       - mongo
 

@@ -1,35 +1,28 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import api from '../services/api'
+import { useLikes } from '../context/LikeContext'
+import { useLibrary } from '../context/LibraryContext'
+import AIPlaylistGenerator from './AIPlaylistGenerator'
 
 export default function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [playlists, setPlaylists] = useState([])
+  const { playlists, createPlaylist: libCreatePlaylist } = useLibrary()
+  const { likedCount } = useLikes()
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [filter, setFilter] = useState('all')
   const [sortBy, setSortBy] = useState('recents')
   const [collapsed, setCollapsed] = useState(false)
-  const [likedCount, setLikedCount] = useState(0)
-
-  const fetchPlaylists = () => {
-    api.get('/playlists').then((res) => setPlaylists(res.data))
-  }
-
-  useEffect(() => {
-    fetchPlaylists()
-    api.get('/songs/liked/ids').then((res) => setLikedCount(res.data.length)).catch(() => {})
-  }, [location.pathname])
+  const [showAI, setShowAI] = useState(false)
 
   const createPlaylist = async (e) => {
     e.preventDefault()
     if (!newName.trim()) return
-    const res = await api.post('/playlists', { name: newName.trim() })
+    const pl = await libCreatePlaylist(newName.trim())
     setNewName('')
     setCreating(false)
-    fetchPlaylists()
-    navigate(`/playlist/${res.data.id}`)
+    navigate(`/playlist/${pl.id}`)
   }
 
   const isActive = (path) => location.pathname === path
@@ -94,9 +87,14 @@ export default function Sidebar() {
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 22a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1zM15.5 2.134A1 1 0 0 0 14 3v18a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6.464a1 1 0 0 0-.5-.866l-6-3.464zM16 4.732L20 7v13h-4V4.732zM7 3a1 1 0 0 0-2 0v18a1 1 0 1 0 2 0V3z"/></svg>
             <span style={{ fontSize: 14, fontWeight: 600 }}>Your Library</span>
           </button>
-          <button onClick={() => setCreating(!creating)} style={styles.plusBtn} title="Create playlist">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.25 8a.75.75 0 0 1-.75.75H8.75v5.75a.75.75 0 0 1-1.5 0V8.75H1.5a.75.75 0 0 1 0-1.5h5.75V1.5a.75.75 0 0 1 1.5 0v5.75h5.75a.75.75 0 0 1 .75.75z"/></svg>
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setShowAI(true)} style={{ ...styles.plusBtn, color: 'var(--accent-green)' }} title="AI Playlist Generator">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a1 1 0 0 1 1 1v2.07A5.001 5.001 0 0 1 13 9a5 5 0 0 1-10 0 5.001 5.001 0 0 1 4-4.93V2a1 1 0 0 1 1-1zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg>
+            </button>
+            <button onClick={() => setCreating(!creating)} style={styles.plusBtn} title="Create playlist">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.25 8a.75.75 0 0 1-.75.75H8.75v5.75a.75.75 0 0 1-1.5 0V8.75H1.5a.75.75 0 0 1 0-1.5h5.75V1.5a.75.75 0 0 1 1.5 0v5.75h5.75a.75.75 0 0 1 .75.75z"/></svg>
+            </button>
+          </div>
         </div>
 
         {/* Filter chips */}
@@ -170,16 +168,18 @@ export default function Sidebar() {
               }}
             >
               <div style={styles.playlistThumb}>
-                <span style={{ color: '#535353', fontSize: 16 }}>&#9835;</span>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="var(--text-subdued)"><path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/></svg>
               </div>
               <div style={styles.listItemText}>
                 <div style={{ color: '#fff', fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pl.name}</div>
-                <div style={{ color: '#b3b3b3', fontSize: 12 }}>Playlist · {pl.songs?.length || 0} songs</div>
+                <div style={{ color: '#b3b3b3', fontSize: 12 }}>Playlist · {pl.song_count || pl.songs?.length || 0} songs</div>
               </div>
             </Link>
           ))}
         </div>
       </div>
+
+      {showAI && <AIPlaylistGenerator onClose={() => setShowAI(false)} />}
     </div>
   )
 }

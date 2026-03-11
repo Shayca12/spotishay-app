@@ -1,9 +1,12 @@
 import pytest
 import mongomock
+import mongomock.gridfs
 from unittest.mock import patch
 from app import create_app
 from app.config import TestConfig
 from app.utils.rate_limit import reset_rate_limits
+
+mongomock.gridfs.enable_gridfs_integration()
 
 
 @pytest.fixture(autouse=True)

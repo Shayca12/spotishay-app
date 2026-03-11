@@ -17,7 +17,9 @@ class Config:
     MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
     MONGO_DB = os.getenv("MONGO_DB", "spotishay")
     JWT_SECRET = _get_jwt_secret()
-    MUSIC_FOLDER = os.getenv("MUSIC_FOLDER", os.path.join(os.path.dirname(os.path.dirname(__file__)), "music"))
+    SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
+    SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 
 class TestConfig(Config):

@@ -1,42 +1,21 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/PlayerContext'
 import { useToast } from '../context/ToastContext'
+import { useLikes } from '../context/LikeContext'
+import { useLibrary } from '../context/LibraryContext'
 import ContextMenu from './ContextMenu'
-import api from '../services/api'
 
 export default function SongList({ songs, showAlbum = true, showDateAdded = false, onRemove, source = '' }) {
   const { playSong, currentSong, isPlaying, addToQueue } = usePlayer()
   const { showToast } = useToast()
+  const { likedIds, toggleLike } = useLikes()
+  const { playlists, addSongToPlaylist } = useLibrary()
   const navigate = useNavigate()
-  const [playlists, setPlaylists] = useState([])
-  const [likedIds, setLikedIds] = useState(new Set())
   const [hoverIdx, setHoverIdx] = useState(-1)
   const [contextMenu, setContextMenu] = useState(null)
   const [sortKey, setSortKey] = useState(null)
   const [sortDir, setSortDir] = useState('asc')
-
-  useEffect(() => {
-    api.get('/playlists').then((res) => setPlaylists(res.data)).catch(() => {})
-    api.get('/songs/liked/ids').then((res) => setLikedIds(new Set(res.data))).catch(() => {})
-  }, [])
-
-  const toggleLike = async (songId) => {
-    if (likedIds.has(songId)) {
-      await api.delete(`/songs/${songId}/like`)
-      setLikedIds((s) => { const n = new Set(s); n.delete(songId); return n })
-      showToast('Removed from Liked Songs')
-    } else {
-      await api.post(`/songs/${songId}/like`)
-      setLikedIds((s) => new Set(s).add(songId))
-      showToast('Added to Liked Songs')
-    }
-  }
-
-  const addToPlaylist = async (playlistId, songId, playlistName) => {
-    await api.post(`/playlists/${playlistId}/songs`, { song_id: songId })
-    showToast(`Added to ${playlistName}`)
-  }
 
   const handleSort = (key) => {
     if (sortKey === key) {
@@ -78,13 +57,13 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
       label: 'Add to Playlist',
       submenu: playlists.map((pl) => ({
         label: pl.name,
-        onClick: () => addToPlaylist(pl.id, song.id, pl.name),
+        onClick: () => addSongToPlaylist(pl.id, song, pl.name),
       })),
     },
     {
       icon: likedIds.has(song.id) ? '&#10084;' : '&#9825;',
       label: likedIds.has(song.id) ? 'Remove from Liked Songs' : 'Save to Liked Songs',
-      onClick: () => toggleLike(song.id),
+      onClick: () => toggleLike(song),
     },
     {
       icon: '&#9654;',
@@ -95,12 +74,12 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
     {
       icon: '&#128100;',
       label: 'Go to Artist',
-      onClick: () => navigate(`/artist/${encodeURIComponent(song.artist)}`),
+      onClick: () => song.artist_id && navigate(`/artist/${song.artist_id}`),
     },
     {
       icon: '&#128191;',
       label: 'Go to Album',
-      onClick: () => navigate(`/album/${encodeURIComponent(song.album)}`),
+      onClick: () => song.album_id && navigate(`/album/${song.album_id}`),
     },
     ...(onRemove ? [
       { divider: true },
@@ -211,7 +190,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
                 {song.cover_art ? (
                   <img src={song.cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 ) : (
-                  <span style={{ color: '#535353', fontSize: 16 }}>&#9835;</span>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="var(--text-subdued)"><path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/></svg>
                 )}
               </div>
               <div style={{ overflow: 'hidden', minWidth: 0 }}>
@@ -234,7 +213,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
                   }}
-                  onClick={(e) => { e.stopPropagation(); navigate(`/artist/${encodeURIComponent(song.artist)}`) }}
+                  onClick={(e) => { e.stopPropagation(); song.artist_id && navigate(`/artist/${song.artist_id}`) }}
                 >
                   {song.artist}
                 </div>
@@ -253,7 +232,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
                   whiteSpace: 'nowrap',
                   cursor: 'pointer',
                 }}
-                onClick={() => navigate(`/album/${encodeURIComponent(song.album)}`)}
+                onClick={() => song.album_id && navigate(`/album/${song.album_id}`)}
               >
                 {song.album}
               </div>
@@ -270,7 +249,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
             <div style={{ width: 32, display: 'flex', justifyContent: 'center' }}>
               {(isHover || isLiked) && (
                 <button
-                  onClick={(e) => { e.stopPropagation(); toggleLike(song.id) }}
+                  onClick={(e) => { e.stopPropagation(); toggleLike(song) }}
                   className={isLiked ? 'heart-animate' : ''}
                   style={{
                     background: 'none',

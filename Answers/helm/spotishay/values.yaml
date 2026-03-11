@@ -8,6 +8,9 @@ backend:
     MONGO_DB: spotishay
     JWT_SECRET: change-me-in-production
     MUSIC_FOLDER: /app/music
+    SPOTIFY_CLIENT_ID: ""
+    SPOTIFY_CLIENT_SECRET: ""
+    GEMINI_API_KEY: ""
 
 frontend:
   image: spotishay/frontend

@@ -1,15 +1,15 @@
-import { useState, useEffect } from 'react'
-import api from '../services/api'
+import { useEffect } from 'react'
 import SongList from '../components/SongList'
 import { usePlayer } from '../context/PlayerContext'
+import { useLikes } from '../context/LikeContext'
 
 export default function LikedSongs() {
-  const [songs, setSongs] = useState([])
+  const { likedSongs: songs, fetchLikedSongs } = useLikes()
   const { playSong } = usePlayer()
 
   useEffect(() => {
-    api.get('/songs/liked').then((res) => setSongs(res.data))
-  }, [])
+    fetchLikedSongs()
+  }, [fetchLikedSongs])
 
   const handlePlayAll = () => {
     if (songs.length > 0) {
@@ -61,9 +61,12 @@ export default function LikedSongs() {
       {/* Track list */}
       <div style={{ padding: '0 8px' }}>
         {songs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-secondary)' }}>
-            <p style={{ fontSize: 18, fontWeight: 600, color: '#fff', marginBottom: 8 }}>Songs you like will appear here</p>
-            <p style={{ fontSize: 14 }}>Save songs by tapping the heart icon.</p>
+          <div style={{ textAlign: 'center', padding: '64px 24px' }}>
+            <svg width="48" height="48" viewBox="0 0 16 16" fill="var(--text-subdued)" style={{ marginBottom: 16 }}>
+              <path d="M15.724 4.22A4.313 4.313 0 0 0 12.192.814a4.269 4.269 0 0 0-3.622 1.13.837.837 0 0 1-1.14 0 4.272 4.272 0 0 0-6.21 5.855l5.916 7.05a1.128 1.128 0 0 0 1.727 0l5.916-7.05a4.228 4.228 0 0 0 .945-3.577z" />
+            </svg>
+            <p style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 8 }}>Songs you like will appear here</p>
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>Save songs by tapping the heart icon.</p>
           </div>
         ) : (
           <SongList songs={songs} showDateAdded source="Liked Songs" />

@@ -1,3 +1,16 @@
+MOCK_TRACK = {
+    "id": "spotify123",
+    "title": "Test Song",
+    "artist": "Test Artist",
+    "artist_id": "artist123",
+    "album": "Test Album",
+    "album_id": "album123",
+    "cover_art": "https://example.com/cover.jpg",
+    "preview_url": "https://p.scdn.co/mp3-preview/abc",
+    "duration": 30,
+}
+
+
 def test_create_playlist(client, auth_headers):
     response = client.post(
         "/api/playlists",
@@ -97,17 +110,19 @@ def test_add_song_to_playlist(client, auth_headers):
 
     response = client.post(
         f"/api/playlists/{playlist_id}/songs",
-        json={"song_id": "abc123"},
+        json={"track_data": MOCK_TRACK},
         headers=auth_headers,
     )
     assert response.status_code == 200
-    assert "abc123" in response.get_json()["songs"]
+    songs = response.get_json()["songs"]
+    assert len(songs) == 1
+    assert songs[0]["id"] == "spotify123"
 
 
-def test_add_song_missing_id(client, auth_headers):
+def test_add_song_missing_data(client, auth_headers):
     create_resp = client.post(
         "/api/playlists",
-        json={"name": "No Song ID"},
+        json={"name": "No Track Data"},
         headers=auth_headers,
     )
     playlist_id = create_resp.get_json()["id"]
@@ -130,16 +145,16 @@ def test_remove_song_from_playlist(client, auth_headers):
 
     client.post(
         f"/api/playlists/{playlist_id}/songs",
-        json={"song_id": "song1"},
+        json={"track_data": MOCK_TRACK},
         headers=auth_headers,
     )
 
     response = client.delete(
-        f"/api/playlists/{playlist_id}/songs/song1",
+        f"/api/playlists/{playlist_id}/songs/spotify123",
         headers=auth_headers,
     )
     assert response.status_code == 200
-    assert "song1" not in response.get_json()["songs"]
+    assert len(response.get_json()["songs"]) == 0
 
 
 def test_add_duplicate_song(client, auth_headers):
@@ -152,15 +167,15 @@ def test_add_duplicate_song(client, auth_headers):
 
     client.post(
         f"/api/playlists/{playlist_id}/songs",
-        json={"song_id": "same"},
+        json={"track_data": MOCK_TRACK},
         headers=auth_headers,
     )
     client.post(
         f"/api/playlists/{playlist_id}/songs",
-        json={"song_id": "same"},
+        json={"track_data": MOCK_TRACK},
         headers=auth_headers,
     )
 
     response = client.get(f"/api/playlists/{playlist_id}", headers=auth_headers)
     songs = response.get_json()["songs"]
-    assert songs.count("same") == 1
+    assert len(songs) == 1

@@ -13,10 +13,16 @@
   --accent-green-hover: #1ed760;
   --accent-purple: #7b4fbc;
   --error: #f15e6c;
+  --warning: #e5a00d;
   --border: #282828;
   --player-bg: #181818;
   --sidebar-bg: #000000;
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.2s ease;
+  --shadow-sm: 0 2px 8px rgba(0,0,0,0.3);
+  --shadow-md: 0 4px 16px rgba(0,0,0,0.4);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
 }
 
 * {
@@ -47,6 +53,23 @@ button {
   font-family: var(--font-family);
 }
 
+/* Focus visible for keyboard users only */
+:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+}
+
+input:focus {
+  border-color: var(--accent-green) !important;
+  box-shadow: 0 0 0 1px var(--accent-green);
+}
+
+textarea:focus {
+  border-color: var(--accent-green) !important;
+  box-shadow: 0 0 0 1px var(--accent-green);
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
 }
@@ -56,12 +79,18 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.2);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
 }
 
 ::selection {
@@ -113,8 +142,8 @@ button {
 
 /* Toast slide up */
 @keyframes slideUp {
-  from { transform: translateY(100%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateX(-50%) translateY(20px); opacity: 0; }
+  to { transform: translateX(-50%) translateY(0); opacity: 1; }
 }
 
 @keyframes fadeOut {
@@ -137,4 +166,68 @@ button {
 
 .heart-animate {
   animation: heartPop 0.3s ease-out;
+}
+
+/* Profile avatar hover overlay */
+.avatar-wrapper .avatar-overlay {
+  opacity: 0;
+}
+.avatar-wrapper:hover .avatar-overlay {
+  opacity: 1 !important;
+}
+
+/* Loading spinner */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(0,0,0,0.2);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+.spinner-light {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255,255,255,0.2);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+/* Generic hover row for lists */
+.hover-row:hover {
+  background: rgba(255,255,255,0.05);
+}
+
+/* Menu item hover */
+.menu-item:hover {
+  background: rgba(255,255,255,0.1);
+}
+
+/* Pill button hover */
+button:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+/* Disabled state */
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Image loading fade-in */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+img {
+  animation: fadeIn 0.3s ease;
 }

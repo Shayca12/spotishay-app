@@ -1,52 +1,65 @@
-import os
-from flask import Blueprint, request, jsonify, send_from_directory, current_app
-from app.features.song_service import SongService
+from flask import Blueprint, request, jsonify
+from app.features.spotify_service import SpotifyService
 from app.db.liked_repo import LikedRepo
-from app.db.song_repo import SongRepo
-from app.models import serialize_doc, serialize_docs
 from app.routes import jwt_required
 
 songs_bp = Blueprint("songs", __name__, url_prefix="/api/songs")
 
 
-@songs_bp.route("", methods=["GET"])
+@songs_bp.route("/spotify/search", methods=["GET"])
 @jwt_required
-def list_songs():
-    return jsonify(SongService.get_all_songs())
-
-
-@songs_bp.route("/search", methods=["GET"])
-@jwt_required
-def search_songs():
+def spotify_search():
     query = request.args.get("q", "")
+    search_type = request.args.get("type", "track,artist,album")
     if not query:
-        return jsonify([])
-    return jsonify(SongService.search_songs(query))
+        return jsonify({"tracks": [], "artists": [], "albums": []})
+    try:
+        return jsonify(SpotifyService.search(query, search_type))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
 
 
-@songs_bp.route("/scan", methods=["POST"])
+@songs_bp.route("/spotify/browse", methods=["GET"])
 @jwt_required
-def scan():
-    result = SongService.scan_music_folder()
-    return jsonify(result)
+def spotify_browse():
+    """Get browse content for home page using search queries."""
+    try:
+        sections = {}
+        for genre in ["pop hits 2024", "hip hop", "rock classics", "chill vibes"]:
+            try:
+                result = SpotifyService.get_browse_section(genre)
+                sections[genre] = result
+            except Exception:
+                continue
+        return jsonify(sections)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
 
 
-@songs_bp.route("/<song_id>/stream", methods=["GET"])
+@songs_bp.route("/spotify/album/<album_id>", methods=["GET"])
 @jwt_required
-def stream(song_id):
-    song = SongService.get_song(song_id)
-    if not song:
-        return jsonify({"error": "Song not found"}), 404
+def spotify_album(album_id):
+    try:
+        return jsonify(SpotifyService.get_album(album_id))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
 
-    directory = os.path.dirname(song["filepath"])
-    filename = song["filename"]
-    return send_from_directory(directory, filename, mimetype="audio/mpeg")
+
+@songs_bp.route("/spotify/artist/<artist_id>", methods=["GET"])
+@jwt_required
+def spotify_artist(artist_id):
+    try:
+        return jsonify(SpotifyService.get_artist(artist_id))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
 
 
 @songs_bp.route("/<song_id>/like", methods=["POST"])
 @jwt_required
 def like_song(song_id):
-    LikedRepo.add(song_id)
+    data = request.get_json() or {}
+    track_data = data.get("track_data")
+    LikedRepo.add(song_id, track_data)
     return jsonify({"liked": True})
 
 
@@ -60,20 +73,7 @@ def unlike_song(song_id):
 @songs_bp.route("/liked", methods=["GET"])
 @jwt_required
 def liked_songs():
-    liked_ids = LikedRepo.get_liked_ids()
-    songs = []
-    for sid in liked_ids:
-        try:
-            song = SongRepo.find_by_id(sid)
-            if song:
-                s = serialize_doc(song)
-                s["liked_at"] = next(
-                    (d["liked_at"] for d in LikedRepo.find_all() if d["song_id"] == sid),
-                    None,
-                )
-                songs.append(s)
-        except Exception:
-            pass
+    songs = LikedRepo.get_liked_songs()
     return jsonify(songs)
 
 
@@ -81,67 +81,3 @@ def liked_songs():
 @jwt_required
 def liked_song_ids():
     return jsonify(LikedRepo.get_liked_ids())
-
-
-@songs_bp.route("/albums", methods=["GET"])
-@jwt_required
-def list_albums():
-    albums = SongRepo.get_distinct_albums()
-    result = []
-    for album in albums:
-        result.append({
-            "name": album["name"],
-            "artist": album["artist"],
-            "cover_art": album["cover_art"],
-            "song_count": len(album["songs"]),
-            "songs": serialize_docs(album["songs"]),
-        })
-    return jsonify(result)
-
-
-@songs_bp.route("/albums/<path:album_name>", methods=["GET"])
-@jwt_required
-def get_album(album_name):
-    songs = SongRepo.find_by_album(album_name)
-    if not songs:
-        return jsonify({"error": "Album not found"}), 404
-    return jsonify({
-        "name": album_name,
-        "artist": songs[0].get("artist", "Unknown Artist"),
-        "cover_art": songs[0].get("cover_art"),
-        "songs": serialize_docs(songs),
-    })
-
-
-@songs_bp.route("/artists", methods=["GET"])
-@jwt_required
-def list_artists():
-    artists = SongRepo.get_distinct_artists()
-    result = []
-    for artist in artists:
-        result.append({
-            "name": artist["name"],
-            "cover_art": artist["cover_art"],
-            "song_count": len(artist["songs"]),
-        })
-    return jsonify(result)
-
-
-@songs_bp.route("/artists/<path:artist_name>", methods=["GET"])
-@jwt_required
-def get_artist(artist_name):
-    songs = SongRepo.find_by_artist(artist_name)
-    if not songs:
-        return jsonify({"error": "Artist not found"}), 404
-    albums = {}
-    for s in songs:
-        a = s.get("album", "Unknown Album")
-        if a not in albums:
-            albums[a] = {"name": a, "cover_art": s.get("cover_art"), "songs": []}
-        albums[a]["songs"].append(serialize_doc(s))
-    return jsonify({
-        "name": artist_name,
-        "cover_art": songs[0].get("cover_art"),
-        "songs": serialize_docs(songs),
-        "albums": list(albums.values()),
-    })

@@ -7,7 +7,7 @@ import { usePlayer } from '../context/PlayerContext'
 import { extractColor } from '../utils/colorExtract'
 
 export default function ArtistPage() {
-  const { name } = useParams()
+  const { id } = useParams()
   const navigate = useNavigate()
   const { playSong } = usePlayer()
   const [artist, setArtist] = useState(null)
@@ -15,19 +15,29 @@ export default function ArtistPage() {
   const [bgColor, setBgColor] = useState('#535353')
 
   useEffect(() => {
-    api.get(`/songs/artists/${encodeURIComponent(name)}`).then((res) => {
+    api.get(`/songs/spotify/artist/${id}`).then((res) => {
       setArtist(res.data)
-      if (res.data.cover_art) {
-        extractColor(res.data.cover_art).then(setBgColor)
+      if (res.data.image) {
+        extractColor(res.data.image).then(setBgColor)
       }
     })
-  }, [name])
+  }, [id])
 
   if (!artist) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="skeleton" style={{ width: 200, height: 200, borderRadius: '50%', marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: 300, height: 40, marginBottom: 8 }} />
+      <div style={{ padding: '80px 24px' }}>
+        <div className="skeleton" style={{ width: 300, height: 64, marginBottom: 12 }} />
+        <div className="skeleton" style={{ width: 200, height: 16, marginBottom: 32 }} />
+        <div className="skeleton" style={{ width: 56, height: 56, borderRadius: '50%', marginBottom: 24 }} />
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
+            <div className="skeleton" style={{ width: 40, height: 40, borderRadius: 4 }} />
+            <div>
+              <div className="skeleton" style={{ width: 180, height: 14, marginBottom: 4 }} />
+              <div className="skeleton" style={{ width: 120, height: 12 }} />
+            </div>
+          </div>
+        ))}
       </div>
     )
   }
@@ -58,7 +68,8 @@ export default function ArtistPage() {
           {artist.name}
         </h1>
         <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 14 }}>
-          {artist.songs.length} songs
+          {artist.genres?.length > 0 && <span>{artist.genres.slice(0, 3).join(', ')} · </span>}
+          {artist.songs.length} popular tracks
         </p>
       </div>
 
@@ -101,12 +112,11 @@ export default function ArtistPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 16 }}>
             {artist.albums.map((album) => (
               <Card
-                key={album.name}
+                key={album.id}
                 title={album.name}
-                subtitle={`${album.songs.length} songs`}
+                subtitle={album.release_date?.split('-')[0] || ''}
                 image={album.cover_art}
-                songs={album.songs}
-                onClick={() => navigate(`/album/${encodeURIComponent(album.name)}`)}
+                onClick={() => navigate(`/album/${album.id}`)}
               />
             ))}
           </div>

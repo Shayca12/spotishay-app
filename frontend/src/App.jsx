@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { PlayerProvider, usePlayer } from './context/PlayerContext'
 import { ToastProvider } from './context/ToastContext'
+import { LikeProvider } from './context/LikeContext'
+import { LibraryProvider } from './context/LibraryContext'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import Search from './pages/Search'
@@ -10,6 +12,7 @@ import PlaylistPage from './pages/PlaylistPage'
 import AlbumPage from './pages/AlbumPage'
 import ArtistPage from './pages/ArtistPage'
 import LikedSongs from './pages/LikedSongs'
+import ProfilePage from './pages/ProfilePage'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import Player from './components/Player'
@@ -95,6 +98,8 @@ function Layout() {
 
   return (
     <PlayerProvider>
+      <LikeProvider>
+      <LibraryProvider>
       <KeyboardShortcuts />
       <div style={styles.layout}>
         <div style={styles.body}>
@@ -106,9 +111,10 @@ function Layout() {
                 <Route path="/" element={<Home />} />
                 <Route path="/search" element={<Search />} />
                 <Route path="/playlist/:id" element={<PlaylistPage />} />
-                <Route path="/album/:name" element={<AlbumPage />} />
-                <Route path="/artist/:name" element={<ArtistPage />} />
+                <Route path="/album/:id" element={<AlbumPage />} />
+                <Route path="/artist/:id" element={<ArtistPage />} />
                 <Route path="/liked" element={<LikedSongs />} />
+                <Route path="/profile" element={<ProfilePage />} />
               </Routes>
             </div>
           </div>
@@ -131,6 +137,8 @@ function Layout() {
           showNowPlaying={showNowPlaying}
         />
       </div>
+    </LibraryProvider>
+      </LikeProvider>
     </PlayerProvider>
   )
 }

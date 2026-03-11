@@ -13,83 +13,152 @@ export function PlayerProvider({ children }) {
   const [shuffle, setShuffle] = useState(false)
   const [repeat, setRepeat] = useState('off') // off, all, one
   const [queueSource, setQueueSource] = useState('')
+  const [error, setError] = useState(null)
   const audioRef = useRef(new Audio())
+
+  // Use refs for callback values to avoid re-registering event listeners
+  const stateRef = useRef({ queue: [], manualQueue: [], currentIndex: -1, repeat: 'off', shuffle: false })
+  stateRef.current = { queue, manualQueue, currentIndex, repeat, shuffle }
 
   const currentSong = currentIndex >= 0 ? queue[currentIndex] : null
 
-  useEffect(() => {
+  const loadAndPlay = useCallback(async (song) => {
     const audio = audioRef.current
-    audio.volume = volume
-    const onTimeUpdate = () => setCurrentTime(audio.currentTime)
-    const onDurationChange = () => setDuration(audio.duration || 0)
-    const onEnded = () => handleEnded()
-    audio.addEventListener('timeupdate', onTimeUpdate)
-    audio.addEventListener('durationchange', onDurationChange)
-    audio.addEventListener('ended', onEnded)
-    return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate)
-      audio.removeEventListener('durationchange', onDurationChange)
-      audio.removeEventListener('ended', onEnded)
+    setError(null)
+
+    // Stop current playback
+    audio.pause()
+
+    if (!song.preview_url) {
+      setError('No preview available')
+      setIsPlaying(false)
+      return
     }
-  }, [currentIndex, queue, repeat, manualQueue, shuffle])
 
-  useEffect(() => {
-    audioRef.current.volume = volume
-  }, [volume])
+    try {
+      audio.src = song.preview_url
 
-  const loadAndPlay = useCallback((song) => {
-    const token = localStorage.getItem('token')
-    const audio = audioRef.current
-    audio.src = `/api/songs/${song.id}/stream?token=${token}`
-    audio.play()
-    setIsPlaying(true)
+      // Wait for audio to be ready, then play
+      await new Promise((resolve, reject) => {
+        const onCanPlay = () => {
+          audio.removeEventListener('canplay', onCanPlay)
+          audio.removeEventListener('error', onError)
+          resolve()
+        }
+        const onError = () => {
+          audio.removeEventListener('canplay', onCanPlay)
+          audio.removeEventListener('error', onError)
+          reject(new Error('Audio failed to load'))
+        }
+        audio.addEventListener('canplay', onCanPlay)
+        audio.addEventListener('error', onError)
+        audio.load()
+      })
+
+      const playPromise = audio.play()
+      if (playPromise) {
+        await playPromise
+      }
+      setIsPlaying(true)
+    } catch (err) {
+      console.error('Playback error:', err)
+      setError(err.message || 'Playback failed')
+      setIsPlaying(false)
+    }
   }, [])
 
   const handleEnded = useCallback(() => {
-    if (repeat === 'one') {
+    const { queue: q, manualQueue: mq, currentIndex: ci, repeat: r, shuffle: sh } = stateRef.current
+
+    if (r === 'one') {
       audioRef.current.currentTime = 0
-      audioRef.current.play()
+      audioRef.current.play().catch(() => setIsPlaying(false))
       return
     }
-    if (manualQueue.length > 0) {
-      const [nextSong, ...rest] = manualQueue
+
+    if (mq.length > 0) {
+      const [nextSong, ...rest] = mq
       setManualQueue(rest)
-      const idx = queue.findIndex((s) => s.id === nextSong.id)
+      const idx = q.findIndex((s) => s.id === nextSong.id)
       if (idx >= 0) {
         setCurrentIndex(idx)
       } else {
-        setQueue((q) => [...q, nextSong])
-        setCurrentIndex(queue.length)
+        setQueue((prev) => {
+          setCurrentIndex(prev.length) // will be the new last index
+          return [...prev, nextSong]
+        })
       }
       loadAndPlay(nextSong)
       return
     }
-    if (shuffle) {
-      const remaining = queue.filter((_, i) => i !== currentIndex)
+
+    if (sh) {
+      const remaining = q.filter((_, i) => i !== ci)
       if (remaining.length > 0) {
         const rand = remaining[Math.floor(Math.random() * remaining.length)]
-        const idx = queue.findIndex((s) => s.id === rand.id)
+        const idx = q.findIndex((s) => s.id === rand.id)
         setCurrentIndex(idx)
         loadAndPlay(rand)
-      } else if (repeat === 'all') {
+      } else if (r === 'all' && q.length > 0) {
         setCurrentIndex(0)
-        loadAndPlay(queue[0])
+        loadAndPlay(q[0])
       } else {
         setIsPlaying(false)
       }
       return
     }
-    if (currentIndex < queue.length - 1) {
-      const nextIdx = currentIndex + 1
+
+    if (ci < q.length - 1) {
+      const nextIdx = ci + 1
       setCurrentIndex(nextIdx)
-      loadAndPlay(queue[nextIdx])
-    } else if (repeat === 'all' && queue.length > 0) {
+      loadAndPlay(q[nextIdx])
+    } else if (r === 'all' && q.length > 0) {
       setCurrentIndex(0)
-      loadAndPlay(queue[0])
+      loadAndPlay(q[0])
     } else {
       setIsPlaying(false)
     }
-  }, [currentIndex, queue, repeat, shuffle, manualQueue, loadAndPlay])
+  }, [loadAndPlay])
+
+  // Register audio event listeners once
+  useEffect(() => {
+    const audio = audioRef.current
+    audio.volume = volume
+
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime)
+    const onDurationChange = () => setDuration(audio.duration || 0)
+    const onEnded = () => handleEnded()
+    const onError = () => {
+      setError('Playback error')
+      setIsPlaying(false)
+    }
+
+    audio.addEventListener('timeupdate', onTimeUpdate)
+    audio.addEventListener('durationchange', onDurationChange)
+    audio.addEventListener('ended', onEnded)
+    audio.addEventListener('error', onError)
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate)
+      audio.removeEventListener('durationchange', onDurationChange)
+      audio.removeEventListener('ended', onEnded)
+      audio.removeEventListener('error', onError)
+      audio.pause()
+    }
+  }, []) // Run once on mount
+
+  // Update volume separately
+  useEffect(() => {
+    audioRef.current.volume = volume
+  }, [volume])
+
+  // Update handleEnded ref when it changes
+  useEffect(() => {
+    const audio = audioRef.current
+    const onEnded = () => handleEnded()
+    audio.addEventListener('ended', onEnded)
+    return () => audio.removeEventListener('ended', onEnded)
+  }, [handleEnded])
 
   const playSong = (song, songList = null, source = '') => {
     if (songList) {
@@ -106,54 +175,66 @@ export function PlayerProvider({ children }) {
     loadAndPlay(song)
   }
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     const audio = audioRef.current
     if (isPlaying) {
       audio.pause()
+      setIsPlaying(false)
     } else {
-      audio.play()
+      try {
+        const playPromise = audio.play()
+        if (playPromise) await playPromise
+        setIsPlaying(true)
+      } catch {
+        setIsPlaying(false)
+      }
     }
-    setIsPlaying(!isPlaying)
   }
 
   const next = () => {
-    if (manualQueue.length > 0) {
-      const [nextSong, ...rest] = manualQueue
+    const { queue: q, manualQueue: mq, currentIndex: ci, shuffle: sh, repeat: r } = stateRef.current
+
+    if (mq.length > 0) {
+      const [nextSong, ...rest] = mq
       setManualQueue(rest)
       loadAndPlay(nextSong)
       return
     }
-    if (shuffle) {
-      const remaining = queue.filter((_, i) => i !== currentIndex)
+    if (sh) {
+      const remaining = q.filter((_, i) => i !== ci)
       if (remaining.length > 0) {
         const rand = remaining[Math.floor(Math.random() * remaining.length)]
-        setCurrentIndex(queue.findIndex((s) => s.id === rand.id))
+        setCurrentIndex(q.findIndex((s) => s.id === rand.id))
         loadAndPlay(rand)
       }
       return
     }
-    if (currentIndex < queue.length - 1) {
-      const nextIdx = currentIndex + 1
+    if (ci < q.length - 1) {
+      const nextIdx = ci + 1
       setCurrentIndex(nextIdx)
-      loadAndPlay(queue[nextIdx])
-    } else if (repeat === 'all' && queue.length > 0) {
+      loadAndPlay(q[nextIdx])
+    } else if (r === 'all' && q.length > 0) {
       setCurrentIndex(0)
-      loadAndPlay(queue[0])
+      loadAndPlay(q[0])
     }
   }
 
   const prev = () => {
+    const { queue: q, currentIndex: ci } = stateRef.current
     if (currentTime > 3) {
       audioRef.current.currentTime = 0
-    } else if (currentIndex > 0) {
-      const prevIdx = currentIndex - 1
+    } else if (ci > 0) {
+      const prevIdx = ci - 1
       setCurrentIndex(prevIdx)
-      loadAndPlay(queue[prevIdx])
+      loadAndPlay(q[prevIdx])
     }
   }
 
   const seek = (time) => {
-    audioRef.current.currentTime = time
+    const audio = audioRef.current
+    if (audio.duration && isFinite(time) && time >= 0 && time <= audio.duration) {
+      audio.currentTime = time
+    }
   }
 
   const addToQueue = (song) => {
@@ -178,7 +259,7 @@ export function PlayerProvider({ children }) {
     <PlayerContext.Provider
       value={{
         currentSong, queue, manualQueue, isPlaying, currentTime, duration,
-        volume, shuffle, repeat, queueSource, currentIndex,
+        volume, shuffle, repeat, queueSource, currentIndex, error,
         playSong, togglePlay, next, prev, seek, setVolume,
         addToQueue, removeFromQueue, clearManualQueue,
         toggleShuffle, toggleRepeat,

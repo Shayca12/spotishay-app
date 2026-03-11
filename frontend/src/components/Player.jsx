@@ -1,18 +1,17 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/PlayerContext'
-import api from '../services/api'
-import { useToast } from '../context/ToastContext'
+import { useLikes } from '../context/LikeContext'
 
 export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, showNowPlaying }) {
   const {
     currentSong, isPlaying, currentTime, duration, volume,
-    shuffle, repeat, togglePlay, next, prev, seek, setVolume,
+    shuffle, repeat, error, togglePlay, next, prev, seek, setVolume,
     toggleShuffle, toggleRepeat,
   } = usePlayer()
-  const { showToast } = useToast()
+  const { isLiked, toggleLike } = useLikes()
   const navigate = useNavigate()
-  const [liked, setLiked] = useState(false)
+  const liked = currentSong ? isLiked(currentSong.id) : false
   const [hoverProgress, setHoverProgress] = useState(false)
   const [hoverVolume, setHoverVolume] = useState(false)
   const [prevVolume, setPrevVolume] = useState(0.7)
@@ -26,17 +25,9 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
 
   const progress = duration ? (currentTime / duration) * 100 : 0
 
-  const handleLike = async () => {
+  const handleLike = () => {
     if (!currentSong) return
-    if (liked) {
-      await api.delete(`/songs/${currentSong.id}/like`)
-      setLiked(false)
-      showToast('Removed from Liked Songs')
-    } else {
-      await api.post(`/songs/${currentSong.id}/like`)
-      setLiked(true)
-      showToast('Added to Liked Songs')
-    }
+    toggleLike(currentSong)
   }
 
   const toggleMute = () => {
@@ -69,21 +60,24 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
               {currentSong.cover_art ? (
                 <img src={currentSong.cover_art} alt="" style={styles.thumbImg} />
               ) : (
-                <span style={{ color: '#535353', fontSize: 20 }}>&#9835;</span>
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="var(--text-subdued)"><path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/></svg>
               )}
             </div>
             <div style={styles.meta}>
               <div
                 style={styles.songTitle}
-                onClick={() => navigate(`/album/${encodeURIComponent(currentSong.album)}`)}
+                onClick={() => currentSong.album_id && navigate(`/album/${currentSong.album_id}`)}
               >
                 {currentSong.title}
               </div>
               <div
-                style={styles.songArtist}
-                onClick={() => navigate(`/artist/${encodeURIComponent(currentSong.artist)}`)}
+                style={{
+                  ...styles.songArtist,
+                  ...(error ? { color: '#f15e6c' } : {}),
+                }}
+                onClick={() => !error && currentSong.artist_id && navigate(`/artist/${currentSong.artist_id}`)}
               >
-                {currentSong.artist}
+                {error || currentSong.artist}
               </div>
             </div>
             <button onClick={handleLike} style={{
@@ -99,7 +93,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
           </>
         ) : (
           <div style={styles.meta}>
-            <div style={styles.songArtist}>Not playing</div>
+            <div style={styles.songArtist}>{error || 'Not playing'}</div>
           </div>
         )}
       </div>
@@ -150,6 +144,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
             onMouseEnter={() => setHoverProgress(true)}
             onMouseLeave={() => setHoverProgress(false)}
             onClick={(e) => {
+              if (!duration || !isFinite(duration)) return
               const rect = e.currentTarget.getBoundingClientRect()
               const pct = (e.clientX - rect.left) / rect.width
               seek(pct * duration)

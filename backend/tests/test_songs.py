@@ -1,110 +1,130 @@
-import os
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 
-def test_list_songs_empty(client, auth_headers):
-    response = client.get("/api/songs", headers=auth_headers)
-    assert response.status_code == 200
-    assert response.get_json() == []
+MOCK_TRACK = {
+    "id": "spotify123",
+    "title": "Test Song",
+    "artist": "Test Artist",
+    "artist_id": "artist123",
+    "album": "Test Album",
+    "album_id": "album123",
+    "cover_art": "https://example.com/cover.jpg",
+    "preview_url": None,
+    "duration": 30,
+}
 
 
-def test_list_songs_unauthorized(client):
-    response = client.get("/api/songs")
+def test_spotify_search_unauthorized(client):
+    response = client.get("/api/songs/spotify/search?q=test")
     assert response.status_code == 401
 
 
-def test_scan_music_folder(client, auth_headers, app):
-    mock_mp3 = MagicMock()
-    mock_mp3.info.length = 180
-
-    mock_tags = MagicMock()
-    mock_tags.get.return_value = None
-    mock_tags.__iter__ = MagicMock(return_value=iter([]))
-
-    with app.app_context():
-        music_folder = app.config["MUSIC_FOLDER"]
-        os.makedirs(music_folder, exist_ok=True)
-
-        test_file = os.path.join(music_folder, "test_song.mp3")
-        with open(test_file, "w") as f:
-            f.write("fake mp3")
-
-        with patch("app.features.song_service.MP3", return_value=mock_mp3), \
-             patch("app.features.song_service.ID3", return_value=mock_tags):
-            response = client.post("/api/songs/scan", headers=auth_headers)
-            assert response.status_code == 200
-            data = response.get_json()
-            assert data["added"] == 1
-            assert data["skipped"] == 0
-
-            response = client.post("/api/songs/scan", headers=auth_headers)
-            data = response.get_json()
-            assert data["added"] == 0
-            assert data["skipped"] == 1
-
-        os.remove(test_file)
-
-
-def test_list_songs_after_scan(client, auth_headers, app):
-    mock_mp3 = MagicMock()
-    mock_mp3.info.length = 200
-
-    mock_tags = MagicMock()
-    mock_tags.get.side_effect = lambda k: MagicMock(__str__=lambda s: "Test Title") if k == "TIT2" else None
-    mock_tags.__iter__ = MagicMock(return_value=iter([]))
-
-    with app.app_context():
-        music_folder = app.config["MUSIC_FOLDER"]
-        os.makedirs(music_folder, exist_ok=True)
-
-        test_file = os.path.join(music_folder, "another.mp3")
-        with open(test_file, "w") as f:
-            f.write("fake mp3")
-
-        with patch("app.features.song_service.MP3", return_value=mock_mp3), \
-             patch("app.features.song_service.ID3", return_value=mock_tags):
-            client.post("/api/songs/scan", headers=auth_headers)
-
-        response = client.get("/api/songs", headers=auth_headers)
-        assert response.status_code == 200
-        songs = response.get_json()
-        assert len(songs) >= 1
-
-        os.remove(test_file)
-
-
-def test_search_songs(client, auth_headers, app):
-    mock_mp3 = MagicMock()
-    mock_mp3.info.length = 120
-
-    mock_tags = MagicMock()
-    mock_tags.get.side_effect = lambda k: MagicMock(__str__=lambda s: "Searchable Song") if k == "TIT2" else None
-    mock_tags.__iter__ = MagicMock(return_value=iter([]))
-
-    with app.app_context():
-        music_folder = app.config["MUSIC_FOLDER"]
-        os.makedirs(music_folder, exist_ok=True)
-
-        test_file = os.path.join(music_folder, "searchable.mp3")
-        with open(test_file, "w") as f:
-            f.write("fake mp3")
-
-        with patch("app.features.song_service.MP3", return_value=mock_mp3), \
-             patch("app.features.song_service.ID3", return_value=mock_tags):
-            client.post("/api/songs/scan", headers=auth_headers)
-
-        response = client.get("/api/songs/search?q=searchable", headers=auth_headers)
-        assert response.status_code == 200
-
-        os.remove(test_file)
-
-
-def test_search_empty_query(client, auth_headers):
-    response = client.get("/api/songs/search?q=", headers=auth_headers)
+def test_spotify_search_empty_query(client, auth_headers):
+    response = client.get("/api/songs/spotify/search?q=", headers=auth_headers)
     assert response.status_code == 200
-    assert response.get_json() == []
+    data = response.get_json()
+    assert data["tracks"] == []
 
 
-def test_token_as_query_param(client, auth_token):
-    response = client.get(f"/api/songs?token={auth_token}")
+@patch("app.routes.songs.SpotifyService.search")
+def test_spotify_search(mock_search, client, auth_headers):
+    mock_search.return_value = {
+        "tracks": [MOCK_TRACK],
+        "artists": [],
+        "albums": [],
+    }
+    response = client.get("/api/songs/spotify/search?q=test", headers=auth_headers)
     assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["tracks"]) == 1
+    assert data["tracks"][0]["title"] == "Test Song"
+
+
+@patch("app.routes.songs.SpotifyService.get_browse_section")
+def test_spotify_browse(mock_browse, client, auth_headers):
+    mock_browse.return_value = {
+        "tracks": [MOCK_TRACK],
+        "albums": [{"id": "al1", "name": "Album", "artist": "Artist", "cover_art": None}],
+    }
+    response = client.get("/api/songs/spotify/browse", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data) > 0
+
+
+@patch("app.routes.songs.SpotifyService.get_album")
+def test_spotify_album(mock_album, client, auth_headers):
+    mock_album.return_value = {
+        "id": "album123",
+        "name": "Test Album",
+        "artist": "Test Artist",
+        "songs": [MOCK_TRACK],
+    }
+    response = client.get("/api/songs/spotify/album/album123", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.get_json()["name"] == "Test Album"
+
+
+@patch("app.routes.songs.SpotifyService.get_artist")
+def test_spotify_artist(mock_artist, client, auth_headers):
+    mock_artist.return_value = {
+        "id": "artist123",
+        "name": "Test Artist",
+        "songs": [MOCK_TRACK],
+        "albums": [],
+    }
+    response = client.get("/api/songs/spotify/artist/artist123", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.get_json()["name"] == "Test Artist"
+
+
+def test_like_song(client, auth_headers):
+    response = client.post(
+        "/api/songs/spotify123/like",
+        json={"track_data": MOCK_TRACK},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.get_json()["liked"] is True
+
+
+def test_unlike_song(client, auth_headers):
+    client.post(
+        "/api/songs/spotify123/like",
+        json={"track_data": MOCK_TRACK},
+        headers=auth_headers,
+    )
+    response = client.delete("/api/songs/spotify123/like", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.get_json()["liked"] is False
+
+
+def test_liked_songs(client, auth_headers):
+    client.post(
+        "/api/songs/spotify123/like",
+        json={"track_data": MOCK_TRACK},
+        headers=auth_headers,
+    )
+    response = client.get("/api/songs/liked", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data) == 1
+    assert data[0]["title"] == "Test Song"
+
+
+def test_liked_ids(client, auth_headers):
+    client.post(
+        "/api/songs/spotify123/like",
+        json={"track_data": MOCK_TRACK},
+        headers=auth_headers,
+    )
+    response = client.get("/api/songs/liked/ids", headers=auth_headers)
+    assert response.status_code == 200
+    assert "spotify123" in response.get_json()
+
+
+def test_duplicate_like(client, auth_headers):
+    client.post("/api/songs/spotify123/like", json={"track_data": MOCK_TRACK}, headers=auth_headers)
+    client.post("/api/songs/spotify123/like", json={"track_data": MOCK_TRACK}, headers=auth_headers)
+    response = client.get("/api/songs/liked/ids", headers=auth_headers)
+    assert response.get_json().count("spotify123") == 1
