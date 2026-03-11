@@ -1,3 +1,5 @@
+import datetime
+from bson import ObjectId
 from werkzeug.security import generate_password_hash
 from app.db.connection import get_db
 
@@ -8,20 +10,31 @@ class UserRepo:
         return get_db()["users"]
 
     @staticmethod
-    def find_by_username(username):
-        return UserRepo.collection().find_one({"username": username})
+    def ensure_indexes():
+        UserRepo.collection().create_index("email", unique=True)
 
     @staticmethod
-    def create_user(username, password):
+    def find_by_email(email):
+        return UserRepo.collection().find_one({"email": email.lower()})
+
+    @staticmethod
+    def find_by_id(user_id):
+        return UserRepo.collection().find_one({"_id": ObjectId(user_id)})
+
+    @staticmethod
+    def create_user(email, password, display_name=None):
+        email = email.lower().strip()
+        if not display_name or not display_name.strip():
+            display_name = email.split("@")[0]
+        else:
+            display_name = display_name.strip()
+
         user = {
-            "username": username,
+            "email": email,
             "password": generate_password_hash(password, method="pbkdf2:sha256"),
+            "display_name": display_name,
+            "created_at": datetime.datetime.now(datetime.UTC),
         }
         result = UserRepo.collection().insert_one(user)
         user["_id"] = result.inserted_id
         return user
-
-    @staticmethod
-    def seed_default_user():
-        if not UserRepo.find_by_username("admin"):
-            UserRepo.create_user("admin", "admin")
