@@ -28,6 +28,12 @@ spec:
               value: "{{ .Values.backend.env.JWT_SECRET }}"
             - name: MUSIC_FOLDER
               value: "{{ .Values.backend.env.MUSIC_FOLDER }}"
+            - name: SPOTIFY_CLIENT_ID
+              value: "{{ .Values.backend.env.SPOTIFY_CLIENT_ID }}"
+            - name: SPOTIFY_CLIENT_SECRET
+              value: "{{ .Values.backend.env.SPOTIFY_CLIENT_SECRET }}"
+            - name: GEMINI_API_KEY
+              value: "{{ .Values.backend.env.GEMINI_API_KEY }}"
 ---
 apiVersion: v1
 kind: Service

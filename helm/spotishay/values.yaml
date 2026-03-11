@@ -38,3 +38,11 @@ mongodb:
   existingSecret: mongodb-credentials
   uriKey: MONGO_URI
 
+secrets:
+  existingSecret: spotishay-app-secrets
+  keys:
+    jwtSecret: JWT_SECRET
+    spotifyClientId: SPOTIFY_CLIENT_ID
+    spotifyClientSecret: SPOTIFY_CLIENT_SECRET
+    geminiApiKey: GEMINI_API_KEY
+
