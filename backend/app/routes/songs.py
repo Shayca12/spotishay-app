@@ -19,29 +19,19 @@ def spotify_search():
         return jsonify({"error": str(e)}), 502
 
 
-@songs_bp.route("/spotify/featured", methods=["GET"])
+@songs_bp.route("/spotify/browse", methods=["GET"])
 @jwt_required
-def spotify_featured():
+def spotify_browse():
+    """Get browse content for home page using search queries."""
     try:
-        return jsonify(SpotifyService.get_featured_playlists())
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
-@songs_bp.route("/spotify/new-releases", methods=["GET"])
-@jwt_required
-def spotify_new_releases():
-    try:
-        return jsonify(SpotifyService.get_new_releases())
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
-@songs_bp.route("/spotify/playlist/<playlist_id>", methods=["GET"])
-@jwt_required
-def spotify_playlist(playlist_id):
-    try:
-        return jsonify(SpotifyService.get_playlist_tracks(playlist_id))
+        sections = {}
+        for genre in ["pop hits 2024", "hip hop", "rock classics", "chill vibes"]:
+            try:
+                result = SpotifyService.get_browse_section(genre)
+                sections[genre] = result
+            except Exception:
+                continue
+        return jsonify(sections)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 

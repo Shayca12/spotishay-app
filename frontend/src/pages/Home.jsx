@@ -5,19 +5,24 @@ import Card from '../components/Card'
 import CardRow from '../components/CardRow'
 import { usePlayer } from '../context/PlayerContext'
 
+const SECTION_LABELS = {
+  'pop hits 2024': 'Popular Right Now',
+  'hip hop': 'Hip Hop',
+  'rock classics': 'Rock Classics',
+  'chill vibes': 'Chill Vibes',
+}
+
 export default function Home() {
-  const [featured, setFeatured] = useState([])
-  const [newReleases, setNewReleases] = useState([])
+  const [sections, setSections] = useState({})
   const [playlists, setPlaylists] = useState([])
   const [spotifyError, setSpotifyError] = useState(null)
   const { playSong } = usePlayer()
   const navigate = useNavigate()
 
   useEffect(() => {
-    api.get('/songs/spotify/featured').then((res) => setFeatured(res.data)).catch((err) => {
+    api.get('/songs/spotify/browse').then((res) => setSections(res.data)).catch((err) => {
       setSpotifyError('Could not connect to Spotify. Check your API credentials.')
     })
-    api.get('/songs/spotify/new-releases').then((res) => setNewReleases(res.data)).catch(() => {})
     api.get('/playlists').then((res) => setPlaylists(res.data)).catch(() => {})
   }, [])
 
@@ -28,21 +33,13 @@ export default function Home() {
     return 'Good evening'
   }
 
-  // Quick picks from user playlists and featured
-  const quickPicks = [
-    ...playlists.slice(0, 4).map((pl) => ({
-      id: `pl-${pl.id}`,
-      name: pl.name,
-      image: pl.songs?.[0]?.cover_art || null,
-      path: `/playlist/${pl.id}`,
-    })),
-    ...featured.slice(0, 4).map((fp) => ({
-      id: `sp-${fp.id}`,
-      name: fp.name,
-      image: fp.image,
-      path: `/spotify-playlist/${fp.id}`,
-    })),
-  ].slice(0, 8)
+  // Quick picks from user playlists
+  const quickPicks = playlists.slice(0, 8).map((pl) => ({
+    id: `pl-${pl.id}`,
+    name: pl.name,
+    image: pl.songs?.[0]?.cover_art || null,
+    path: `/playlist/${pl.id}`,
+  }))
 
   return (
     <div style={{ padding: '0 24px 24px', minHeight: '100%' }}>
@@ -106,35 +103,24 @@ export default function Home() {
         </div>
       )}
 
-      {/* Featured Playlists from Spotify */}
-      {featured.length > 0 && (
-        <CardRow title="Featured Playlists">
-          {featured.slice(0, 6).map((fp) => (
-            <Card
-              key={fp.id}
-              title={fp.name}
-              subtitle={fp.description}
-              image={fp.image}
-              onClick={() => navigate(`/spotify-playlist/${fp.id}`)}
-            />
-          ))}
-        </CardRow>
-      )}
-
-      {/* New Releases */}
-      {newReleases.length > 0 && (
-        <CardRow title="New Releases">
-          {newReleases.slice(0, 6).map((album) => (
-            <Card
-              key={album.id}
-              title={album.name}
-              subtitle={album.artist}
-              image={album.cover_art}
-              onClick={() => navigate(`/album/${album.id}`)}
-            />
-          ))}
-        </CardRow>
-      )}
+      {/* Browse sections from Spotify search */}
+      {Object.entries(sections).map(([key, section]) => {
+        const albums = section.albums || []
+        if (albums.length === 0) return null
+        return (
+          <CardRow key={key} title={SECTION_LABELS[key] || key}>
+            {albums.slice(0, 6).map((album) => (
+              <Card
+                key={album.id}
+                title={album.name}
+                subtitle={album.artist}
+                image={album.cover_art}
+                onClick={() => navigate(`/album/${album.id}`)}
+              />
+            ))}
+          </CardRow>
+        )
+      })}
 
       {/* User Playlists */}
       {playlists.length > 0 && (
@@ -152,7 +138,7 @@ export default function Home() {
       )}
 
       {/* Empty state */}
-      {featured.length === 0 && newReleases.length === 0 && playlists.length === 0 && !spotifyError && (
+      {Object.keys(sections).length === 0 && playlists.length === 0 && !spotifyError && (
         <div style={{ textAlign: 'center', paddingTop: 64, color: 'var(--text-secondary)' }}>
           <p style={{ fontSize: 20, fontWeight: 600, color: '#fff', marginBottom: 8 }}>Welcome to Spotishay</p>
           <p style={{ fontSize: 14 }}>Search for music to start listening</p>

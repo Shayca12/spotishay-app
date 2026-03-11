@@ -1,4 +1,4 @@
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 
 MOCK_TRACK = {
@@ -9,7 +9,7 @@ MOCK_TRACK = {
     "album": "Test Album",
     "album_id": "album123",
     "cover_art": "https://example.com/cover.jpg",
-    "preview_url": "https://p.scdn.co/mp3-preview/abc",
+    "preview_url": None,
     "duration": 30,
 }
 
@@ -40,27 +40,16 @@ def test_spotify_search(mock_search, client, auth_headers):
     assert data["tracks"][0]["title"] == "Test Song"
 
 
-@patch("app.routes.songs.SpotifyService.get_featured_playlists")
-def test_spotify_featured(mock_featured, client, auth_headers):
-    mock_featured.return_value = [
-        {"id": "pl1", "name": "Hot Hits", "image": None, "track_count": 50}
-    ]
-    response = client.get("/api/songs/spotify/featured", headers=auth_headers)
+@patch("app.routes.songs.SpotifyService.get_browse_section")
+def test_spotify_browse(mock_browse, client, auth_headers):
+    mock_browse.return_value = {
+        "tracks": [MOCK_TRACK],
+        "albums": [{"id": "al1", "name": "Album", "artist": "Artist", "cover_art": None}],
+    }
+    response = client.get("/api/songs/spotify/browse", headers=auth_headers)
     assert response.status_code == 200
     data = response.get_json()
-    assert len(data) == 1
-    assert data[0]["name"] == "Hot Hits"
-
-
-@patch("app.routes.songs.SpotifyService.get_new_releases")
-def test_spotify_new_releases(mock_releases, client, auth_headers):
-    mock_releases.return_value = [
-        {"id": "al1", "name": "New Album", "artist": "Artist", "cover_art": None}
-    ]
-    response = client.get("/api/songs/spotify/new-releases", headers=auth_headers)
-    assert response.status_code == 200
-    data = response.get_json()
-    assert len(data) == 1
+    assert len(data) > 0
 
 
 @patch("app.routes.songs.SpotifyService.get_album")

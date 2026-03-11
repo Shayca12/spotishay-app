@@ -68,18 +68,17 @@ class SpotifyService:
         }
 
     @classmethod
-    def search(cls, query, search_type="track", limit=20):
+    def search(cls, query, search_type="track", limit=10):
         data = cls._api_get("/search", {
             "q": query,
             "type": search_type,
-            "limit": limit,
+            "limit": min(limit, 10),
             "market": "US",
         })
         result = {}
         if "tracks" in data:
             result["tracks"] = [
                 cls._normalize_track(t) for t in data["tracks"]["items"]
-                if t.get("preview_url")
             ]
         if "artists" in data:
             result["artists"] = [
@@ -107,53 +106,12 @@ class SpotifyService:
         return result
 
     @classmethod
-    def get_featured_playlists(cls, limit=12):
-        data = cls._api_get("/browse/featured-playlists", {"limit": limit})
-        playlists = data.get("playlists", {}).get("items", [])
-        return [
-            {
-                "id": p["id"],
-                "name": p["name"],
-                "description": p.get("description", ""),
-                "image": p["images"][0]["url"] if p.get("images") else None,
-                "track_count": p.get("tracks", {}).get("total", 0),
-            }
-            for p in playlists
-        ]
-
-    @classmethod
-    def get_new_releases(cls, limit=12):
-        data = cls._api_get("/browse/new-releases", {"limit": limit})
-        albums = data.get("albums", {}).get("items", [])
-        return [
-            {
-                "id": a["id"],
-                "name": a["name"],
-                "artist": a["artists"][0]["name"] if a.get("artists") else "Unknown",
-                "artist_id": a["artists"][0]["id"] if a.get("artists") else None,
-                "cover_art": a["images"][0]["url"] if a.get("images") else None,
-                "release_date": a.get("release_date"),
-            }
-            for a in albums
-        ]
-
-    @classmethod
-    def get_playlist_tracks(cls, playlist_id, limit=50):
-        data = cls._api_get(f"/playlists/{playlist_id}", {
-            "fields": "id,name,description,images,tracks.items(track(id,name,artists,album,duration_ms,preview_url))",
-            "market": "US",
-        })
-        tracks = [
-            cls._normalize_track(item["track"])
-            for item in data.get("tracks", {}).get("items", [])
-            if item.get("track") and item["track"].get("preview_url")
-        ]
+    def get_browse_section(cls, query, limit=10):
+        """Use search to generate browse sections for the home page."""
+        result = cls.search(query, "track,album", limit)
         return {
-            "id": data["id"],
-            "name": data.get("name", ""),
-            "description": data.get("description", ""),
-            "image": data["images"][0]["url"] if data.get("images") else None,
-            "tracks": tracks[:limit],
+            "tracks": result.get("tracks", []),
+            "albums": result.get("albums", []),
         }
 
     @classmethod
@@ -162,7 +120,6 @@ class SpotifyService:
         tracks = [
             cls._normalize_track({**t, "album": data})
             for t in data.get("tracks", {}).get("items", [])
-            if t.get("preview_url")
         ]
         return {
             "id": data["id"],
@@ -177,18 +134,11 @@ class SpotifyService:
     @classmethod
     def get_artist(cls, artist_id):
         artist = cls._api_get(f"/artists/{artist_id}")
-        top_tracks = cls._api_get(f"/artists/{artist_id}/top-tracks", {"market": "US"})
         albums_data = cls._api_get(f"/artists/{artist_id}/albums", {
             "include_groups": "album,single",
-            "limit": 20,
+            "limit": 10,
             "market": "US",
         })
-
-        songs = [
-            cls._normalize_track(t)
-            for t in top_tracks.get("tracks", [])
-            if t.get("preview_url")
-        ]
 
         albums = [
             {
@@ -200,6 +150,15 @@ class SpotifyService:
             }
             for a in albums_data.get("items", [])
         ]
+
+        # Get tracks from first album to show as "popular"
+        songs = []
+        if albums:
+            try:
+                album_data = cls.get_album(albums[0]["id"])
+                songs = album_data.get("songs", [])
+            except Exception:
+                pass
 
         return {
             "id": artist["id"],
