@@ -25,9 +25,19 @@ export default function ArtistPage() {
 
   if (!artist) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="skeleton" style={{ width: 200, height: 200, borderRadius: '50%', marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: 300, height: 40, marginBottom: 8 }} />
+      <div style={{ padding: '80px 24px' }}>
+        <div className="skeleton" style={{ width: 300, height: 64, marginBottom: 12 }} />
+        <div className="skeleton" style={{ width: 200, height: 16, marginBottom: 32 }} />
+        <div className="skeleton" style={{ width: 56, height: 56, borderRadius: '50%', marginBottom: 24 }} />
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
+            <div className="skeleton" style={{ width: 40, height: 40, borderRadius: 4 }} />
+            <div>
+              <div className="skeleton" style={{ width: 180, height: 14, marginBottom: 4 }} />
+              <div className="skeleton" style={{ width: 120, height: 12 }} />
+            </div>
+          </div>
+        ))}
       </div>
     )
   }

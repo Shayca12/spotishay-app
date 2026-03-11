@@ -60,7 +60,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
               {currentSong.cover_art ? (
                 <img src={currentSong.cover_art} alt="" style={styles.thumbImg} />
               ) : (
-                <span style={{ color: '#535353', fontSize: 20 }}>&#9835;</span>
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="var(--text-subdued)"><path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/></svg>
               )}
             </div>
             <div style={styles.meta}>

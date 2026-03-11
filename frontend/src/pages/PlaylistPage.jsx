@@ -93,10 +93,15 @@ export default function PlaylistPage() {
 
   if (!playlist) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="skeleton" style={{ width: 200, height: 200, marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: 300, height: 32, marginBottom: 8 }} />
-        <div className="skeleton" style={{ width: 200, height: 20 }} />
+      <div style={{ padding: '64px 24px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24 }}>
+          <div className="skeleton" style={{ width: 220, height: 220, borderRadius: 6, flexShrink: 0 }} />
+          <div>
+            <div className="skeleton" style={{ width: 80, height: 14, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 300, height: 40, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 200, height: 16 }} />
+          </div>
+        </div>
       </div>
     )
   }
@@ -113,7 +118,9 @@ export default function PlaylistPage() {
             {songs[0]?.cover_art ? (
               <img src={songs[0].cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
-              <span style={{ fontSize: 64, color: '#535353' }}>&#9835;</span>
+              <svg width="64" height="64" viewBox="0 0 16 16" fill="var(--text-subdued)">
+                <path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/>
+              </svg>
             )}
           </div>
           <div>
@@ -158,7 +165,9 @@ export default function PlaylistPage() {
           style={styles.iconBtn}
           title="Delete playlist"
         >
-          •••
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M5.5 3a2.5 2.5 0 0 1 5 0v.5h4a.75.75 0 0 1 0 1.5h-.627l-.834 8.767A2 2 0 0 1 11.046 16H4.954a2 2 0 0 1-1.993-1.733L2.127 5H1.5a.75.75 0 0 1 0-1.5h4V3zm1.5 0v.5h2V3a1 1 0 1 0-2 0zm-3.84 2l.806 8.461a.5.5 0 0 0 .498.539h6.072a.5.5 0 0 0 .498-.539L11.34 5H3.16z"/>
+          </svg>
         </button>
       </div>
 
@@ -179,9 +188,12 @@ export default function PlaylistPage() {
       {/* Tracks */}
       <div style={{ padding: '0 8px' }}>
         {songs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-secondary)' }}>
-            <p style={{ fontSize: 16, marginBottom: 8 }}>This playlist is empty</p>
-            <p style={{ fontSize: 14 }}>Find songs to add from the search page.</p>
+          <div style={{ textAlign: 'center', padding: '64px 24px' }}>
+            <svg width="48" height="48" viewBox="0 0 16 16" fill="var(--text-subdued)" style={{ marginBottom: 16 }}>
+              <path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/>
+            </svg>
+            <p style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 8 }}>This playlist is empty</p>
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>Find songs to add from search.</p>
           </div>
         ) : (
           <SongList

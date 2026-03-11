@@ -23,10 +23,15 @@ export default function AlbumPage() {
 
   if (!album) {
     return (
-      <div style={{ padding: 32 }}>
-        <div className="skeleton" style={{ width: 220, height: 220, marginBottom: 16 }} />
-        <div className="skeleton" style={{ width: 300, height: 32, marginBottom: 8 }} />
-        <div className="skeleton" style={{ width: 200, height: 20 }} />
+      <div style={{ padding: '64px 24px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24 }}>
+          <div className="skeleton" style={{ width: 220, height: 220, borderRadius: 6, flexShrink: 0 }} />
+          <div>
+            <div className="skeleton" style={{ width: 80, height: 14, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 300, height: 40, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: 200, height: 16 }} />
+          </div>
+        </div>
       </div>
     )
   }
@@ -55,7 +60,9 @@ export default function AlbumPage() {
             {album.cover_art ? (
               <img src={album.cover_art} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
-              <span style={{ fontSize: 64, color: '#535353' }}>&#9835;</span>
+              <svg width="64" height="64" viewBox="0 0 16 16" fill="var(--text-subdued)">
+                <path d="M6 2.984V8a1 1 0 1 0 0 2V2.984zm7-1.3v7.268A1.5 1.5 0 1 1 11.5 8V5l-4 .905V11.5A1.5 1.5 0 1 1 6 10.768V2.394l7-1.71z"/>
+              </svg>
             )}
           </div>
           <div>

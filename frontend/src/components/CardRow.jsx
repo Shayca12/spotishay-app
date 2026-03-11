@@ -1,14 +1,10 @@
-import { useRef } from 'react'
-
 export default function CardRow({ title, children, onShowAll }) {
-  const scrollRef = useRef(null)
-
   return (
     <div style={{ marginBottom: 32 }}>
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',
-        alignItems: 'center',
+        alignItems: 'baseline',
         marginBottom: 16,
         padding: '0 4px',
       }}>
@@ -28,11 +24,13 @@ export default function CardRow({ title, children, onShowAll }) {
               border: 'none',
               color: 'var(--text-secondary)',
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 700,
               cursor: 'pointer',
-              textTransform: 'uppercase',
               letterSpacing: 0.5,
+              transition: 'color 0.15s',
             }}
+            onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
+            onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Show all
           </button>
