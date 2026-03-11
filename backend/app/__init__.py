@@ -2,7 +2,6 @@ from flask import Flask
 from flask_cors import CORS
 from app.config import Config
 from app.db.connection import init_db, close_db
-from app.features.auth_service import AuthService
 
 from app.metrics import setup_metrics  # ✅ NEW
 
@@ -19,7 +18,8 @@ def create_app(config=None):
     init_db(app.config["MONGO_URI"], app.config.get("MONGO_DB", "spotishay"))
 
     with app.app_context():
-        AuthService.seed_user()
+        from app.db.user_repo import UserRepo
+        UserRepo.ensure_indexes()
 
     from app.routes.auth import auth_bp
     from app.routes.songs import songs_bp
