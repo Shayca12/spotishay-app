@@ -72,19 +72,32 @@ export default function TopBar({ scrollRef }) {
             color: '#fff',
           }}
         >
-          <div style={{
-            width: 28,
-            height: 28,
-            borderRadius: '50%',
-            background: '#535353',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 13,
-            fontWeight: 600,
-          }}>
-            {user?.display_name?.[0]?.toUpperCase() || 'U'}
-          </div>
+          {user?.avatar_url ? (
+            <img
+              src={user.avatar_url}
+              alt=""
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                objectFit: 'cover',
+              }}
+            />
+          ) : (
+            <div style={{
+              width: 28,
+              height: 28,
+              borderRadius: '50%',
+              background: '#535353',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 13,
+              fontWeight: 600,
+            }}>
+              {user?.display_name?.[0]?.toUpperCase() || 'U'}
+            </div>
+          )}
           <span style={{ fontSize: 13, fontWeight: 600 }}>{user?.display_name}</span>
           <span style={{ fontSize: 10 }}>&#9660;</span>
         </button>
@@ -100,6 +113,12 @@ export default function TopBar({ scrollRef }) {
             minWidth: 160,
             boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
           }}>
+            <div
+              onClick={() => { navigate('/profile'); setDropdownOpen(false) }}
+              style={menuItemStyle}
+            >
+              Profile
+            </div>
             <div
               onClick={() => { logout(); setDropdownOpen(false) }}
               style={menuItemStyle}

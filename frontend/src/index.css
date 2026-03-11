@@ -138,3 +138,11 @@ button {
 .heart-animate {
   animation: heartPop 0.3s ease-out;
 }
+
+/* Profile avatar hover overlay */
+.avatar-wrapper .avatar-overlay {
+  opacity: 0;
+}
+.avatar-wrapper:hover .avatar-overlay {
+  opacity: 1 !important;
+}

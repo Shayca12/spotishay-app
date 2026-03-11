@@ -10,6 +10,7 @@ import PlaylistPage from './pages/PlaylistPage'
 import AlbumPage from './pages/AlbumPage'
 import ArtistPage from './pages/ArtistPage'
 import LikedSongs from './pages/LikedSongs'
+import ProfilePage from './pages/ProfilePage'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import Player from './components/Player'
@@ -109,6 +110,7 @@ function Layout() {
                 <Route path="/album/:name" element={<AlbumPage />} />
                 <Route path="/artist/:name" element={<ArtistPage />} />
                 <Route path="/liked" element={<LikedSongs />} />
+                <Route path="/profile" element={<ProfilePage />} />
               </Routes>
             </div>
           </div>
