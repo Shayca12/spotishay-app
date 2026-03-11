@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import Card from '../components/Card'
 import CardRow from '../components/CardRow'
-import { usePlayer } from '../context/PlayerContext'
+import { useLibrary } from '../context/LibraryContext'
 
 const SECTION_LABELS = {
   'pop hits 2024': 'Popular Right Now',
@@ -14,16 +14,14 @@ const SECTION_LABELS = {
 
 export default function Home() {
   const [sections, setSections] = useState({})
-  const [playlists, setPlaylists] = useState([])
   const [spotifyError, setSpotifyError] = useState(null)
-  const { playSong } = usePlayer()
+  const { playlists } = useLibrary()
   const navigate = useNavigate()
 
   useEffect(() => {
-    api.get('/songs/spotify/browse').then((res) => setSections(res.data)).catch((err) => {
+    api.get('/songs/spotify/browse').then((res) => setSections(res.data)).catch(() => {
       setSpotifyError('Could not connect to Spotify. Check your API credentials.')
     })
-    api.get('/playlists').then((res) => setPlaylists(res.data)).catch(() => {})
   }, [])
 
   const getGreeting = () => {

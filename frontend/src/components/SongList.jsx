@@ -1,42 +1,21 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/PlayerContext'
 import { useToast } from '../context/ToastContext'
+import { useLikes } from '../context/LikeContext'
+import { useLibrary } from '../context/LibraryContext'
 import ContextMenu from './ContextMenu'
-import api from '../services/api'
 
 export default function SongList({ songs, showAlbum = true, showDateAdded = false, onRemove, source = '' }) {
   const { playSong, currentSong, isPlaying, addToQueue } = usePlayer()
   const { showToast } = useToast()
+  const { likedIds, toggleLike } = useLikes()
+  const { playlists, addSongToPlaylist } = useLibrary()
   const navigate = useNavigate()
-  const [playlists, setPlaylists] = useState([])
-  const [likedIds, setLikedIds] = useState(new Set())
   const [hoverIdx, setHoverIdx] = useState(-1)
   const [contextMenu, setContextMenu] = useState(null)
   const [sortKey, setSortKey] = useState(null)
   const [sortDir, setSortDir] = useState('asc')
-
-  useEffect(() => {
-    api.get('/playlists').then((res) => setPlaylists(res.data)).catch(() => {})
-    api.get('/songs/liked/ids').then((res) => setLikedIds(new Set(res.data))).catch(() => {})
-  }, [])
-
-  const toggleLike = async (song) => {
-    if (likedIds.has(song.id)) {
-      await api.delete(`/songs/${song.id}/like`)
-      setLikedIds((s) => { const n = new Set(s); n.delete(song.id); return n })
-      showToast('Removed from Liked Songs')
-    } else {
-      await api.post(`/songs/${song.id}/like`, { track_data: song })
-      setLikedIds((s) => new Set(s).add(song.id))
-      showToast('Added to Liked Songs')
-    }
-  }
-
-  const addToPlaylist = async (playlistId, song, playlistName) => {
-    await api.post(`/playlists/${playlistId}/songs`, { track_data: song })
-    showToast(`Added to ${playlistName}`)
-  }
 
   const handleSort = (key) => {
     if (sortKey === key) {
@@ -78,7 +57,7 @@ export default function SongList({ songs, showAlbum = true, showDateAdded = fals
       label: 'Add to Playlist',
       submenu: playlists.map((pl) => ({
         label: pl.name,
-        onClick: () => addToPlaylist(pl.id, song, pl.name),
+        onClick: () => addSongToPlaylist(pl.id, song, pl.name),
       })),
     },
     {

@@ -1,35 +1,26 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import api from '../services/api'
+import { useLikes } from '../context/LikeContext'
+import { useLibrary } from '../context/LibraryContext'
 
 export default function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [playlists, setPlaylists] = useState([])
+  const { playlists, createPlaylist: libCreatePlaylist } = useLibrary()
+  const { likedCount } = useLikes()
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [filter, setFilter] = useState('all')
   const [sortBy, setSortBy] = useState('recents')
   const [collapsed, setCollapsed] = useState(false)
-  const [likedCount, setLikedCount] = useState(0)
-
-  const fetchPlaylists = () => {
-    api.get('/playlists').then((res) => setPlaylists(res.data))
-  }
-
-  useEffect(() => {
-    fetchPlaylists()
-    api.get('/songs/liked/ids').then((res) => setLikedCount(res.data.length)).catch(() => {})
-  }, [location.pathname])
 
   const createPlaylist = async (e) => {
     e.preventDefault()
     if (!newName.trim()) return
-    const res = await api.post('/playlists', { name: newName.trim() })
+    const pl = await libCreatePlaylist(newName.trim())
     setNewName('')
     setCreating(false)
-    fetchPlaylists()
-    navigate(`/playlist/${res.data.id}`)
+    navigate(`/playlist/${pl.id}`)
   }
 
   const isActive = (path) => location.pathname === path

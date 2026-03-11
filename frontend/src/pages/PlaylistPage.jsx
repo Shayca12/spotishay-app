@@ -4,6 +4,7 @@ import api from '../services/api'
 import SongList from '../components/SongList'
 import { usePlayer } from '../context/PlayerContext'
 import { useToast } from '../context/ToastContext'
+import { useLibrary } from '../context/LibraryContext'
 import { extractColor } from '../utils/colorExtract'
 
 export default function PlaylistPage() {
@@ -11,45 +12,63 @@ export default function PlaylistPage() {
   const navigate = useNavigate()
   const { playSong } = usePlayer()
   const { showToast } = useToast()
-  const [playlist, setPlaylist] = useState(null)
+  const { getPlaylist, updatePlaylist, deletePlaylist, removeSongFromPlaylist, fetchPlaylists } = useLibrary()
   const [bgColor, setBgColor] = useState('#535353')
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDesc, setEditDesc] = useState('')
   const [searchFilter, setSearchFilter] = useState('')
   const [showSearch, setShowSearch] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+
+  const playlist = getPlaylist(id)
 
   useEffect(() => {
-    api.get(`/playlists/${id}`).then((res) => {
-      setPlaylist(res.data)
-      setEditName(res.data.name)
-      setEditDesc(res.data.description || '')
-      const firstCover = res.data.songs?.[0]?.cover_art
+    if (!loaded) {
+      // Fetch fresh data on first load
+      api.get(`/playlists/${id}`).then((res) => {
+        setLoaded(true)
+        setEditName(res.data.name)
+        setEditDesc(res.data.description || '')
+        fetchPlaylists()
+        const firstCover = res.data.songs?.[0]?.cover_art
+        if (firstCover) {
+          extractColor(firstCover).then(setBgColor)
+        }
+      })
+    }
+  }, [id, loaded, fetchPlaylists])
+
+  useEffect(() => {
+    setLoaded(false)
+  }, [id])
+
+  useEffect(() => {
+    if (playlist) {
+      setEditName(playlist.name)
+      setEditDesc(playlist.description || '')
+      const firstCover = playlist.songs?.[0]?.cover_art
       if (firstCover) {
         extractColor(firstCover).then(setBgColor)
       }
-    })
-  }, [id])
+    }
+  }, [playlist])
 
   const songs = playlist?.songs || []
 
   const removeSong = async (songId) => {
-    const res = await api.delete(`/playlists/${id}/songs/${songId}`)
-    setPlaylist(res.data)
-    showToast('Removed from playlist')
+    await removeSongFromPlaylist(id, songId)
   }
 
   const handleSave = async () => {
-    const res = await api.put(`/playlists/${id}`, { name: editName, description: editDesc })
-    setPlaylist(res.data)
+    await updatePlaylist(id, { name: editName, description: editDesc })
     setEditing(false)
     showToast('Playlist updated')
   }
 
   const handleDelete = async () => {
-    await api.delete(`/playlists/${id}`)
+    await deletePlaylist(id)
     navigate('/')
-    showToast('Playlist deleted')
   }
 
   const handlePlayAll = () => {

@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/PlayerContext'
-import api from '../services/api'
-import { useToast } from '../context/ToastContext'
+import { useLikes } from '../context/LikeContext'
 
 export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, showNowPlaying }) {
   const {
@@ -10,9 +9,9 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
     shuffle, repeat, error, togglePlay, next, prev, seek, setVolume,
     toggleShuffle, toggleRepeat,
   } = usePlayer()
-  const { showToast } = useToast()
+  const { isLiked, toggleLike } = useLikes()
   const navigate = useNavigate()
-  const [liked, setLiked] = useState(false)
+  const liked = currentSong ? isLiked(currentSong.id) : false
   const [hoverProgress, setHoverProgress] = useState(false)
   const [hoverVolume, setHoverVolume] = useState(false)
   const [prevVolume, setPrevVolume] = useState(0.7)
@@ -26,17 +25,9 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
 
   const progress = duration ? (currentTime / duration) * 100 : 0
 
-  const handleLike = async () => {
+  const handleLike = () => {
     if (!currentSong) return
-    if (liked) {
-      await api.delete(`/songs/${currentSong.id}/like`)
-      setLiked(false)
-      showToast('Removed from Liked Songs')
-    } else {
-      await api.post(`/songs/${currentSong.id}/like`, { track_data: currentSong })
-      setLiked(true)
-      showToast('Added to Liked Songs')
-    }
+    toggleLike(currentSong)
   }
 
   const toggleMute = () => {

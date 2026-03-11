@@ -1,15 +1,15 @@
-import { useState, useEffect } from 'react'
-import api from '../services/api'
+import { useEffect } from 'react'
 import SongList from '../components/SongList'
 import { usePlayer } from '../context/PlayerContext'
+import { useLikes } from '../context/LikeContext'
 
 export default function LikedSongs() {
-  const [songs, setSongs] = useState([])
+  const { likedSongs: songs, fetchLikedSongs } = useLikes()
   const { playSong } = usePlayer()
 
   useEffect(() => {
-    api.get('/songs/liked').then((res) => setSongs(res.data))
-  }, [])
+    fetchLikedSongs()
+  }, [fetchLikedSongs])
 
   const handlePlayAll = () => {
     if (songs.length > 0) {

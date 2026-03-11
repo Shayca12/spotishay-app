@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { PlayerProvider, usePlayer } from './context/PlayerContext'
 import { ToastProvider } from './context/ToastContext'
+import { LikeProvider } from './context/LikeContext'
+import { LibraryProvider } from './context/LibraryContext'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import Search from './pages/Search'
@@ -96,6 +98,8 @@ function Layout() {
 
   return (
     <PlayerProvider>
+      <LikeProvider>
+      <LibraryProvider>
       <KeyboardShortcuts />
       <div style={styles.layout}>
         <div style={styles.body}>
@@ -133,6 +137,8 @@ function Layout() {
           showNowPlaying={showNowPlaying}
         />
       </div>
+    </LibraryProvider>
+      </LikeProvider>
     </PlayerProvider>
   )
 }
