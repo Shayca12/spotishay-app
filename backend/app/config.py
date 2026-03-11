@@ -19,6 +19,7 @@ class Config:
     JWT_SECRET = _get_jwt_secret()
     SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
     SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 
 class TestConfig(Config):

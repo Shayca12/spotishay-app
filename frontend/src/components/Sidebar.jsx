@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useLikes } from '../context/LikeContext'
 import { useLibrary } from '../context/LibraryContext'
+import AIPlaylistGenerator from './AIPlaylistGenerator'
 
 export default function Sidebar() {
   const location = useLocation()
@@ -13,6 +14,7 @@ export default function Sidebar() {
   const [filter, setFilter] = useState('all')
   const [sortBy, setSortBy] = useState('recents')
   const [collapsed, setCollapsed] = useState(false)
+  const [showAI, setShowAI] = useState(false)
 
   const createPlaylist = async (e) => {
     e.preventDefault()
@@ -85,9 +87,14 @@ export default function Sidebar() {
             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 22a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1zM15.5 2.134A1 1 0 0 0 14 3v18a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6.464a1 1 0 0 0-.5-.866l-6-3.464zM16 4.732L20 7v13h-4V4.732zM7 3a1 1 0 0 0-2 0v18a1 1 0 1 0 2 0V3z"/></svg>
             <span style={{ fontSize: 14, fontWeight: 600 }}>Your Library</span>
           </button>
-          <button onClick={() => setCreating(!creating)} style={styles.plusBtn} title="Create playlist">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.25 8a.75.75 0 0 1-.75.75H8.75v5.75a.75.75 0 0 1-1.5 0V8.75H1.5a.75.75 0 0 1 0-1.5h5.75V1.5a.75.75 0 0 1 1.5 0v5.75h5.75a.75.75 0 0 1 .75.75z"/></svg>
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setShowAI(true)} style={{ ...styles.plusBtn, color: 'var(--accent-green)' }} title="AI Playlist Generator">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a1 1 0 0 1 1 1v2.07A5.001 5.001 0 0 1 13 9a5 5 0 0 1-10 0 5.001 5.001 0 0 1 4-4.93V2a1 1 0 0 1 1-1zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg>
+            </button>
+            <button onClick={() => setCreating(!creating)} style={styles.plusBtn} title="Create playlist">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M15.25 8a.75.75 0 0 1-.75.75H8.75v5.75a.75.75 0 0 1-1.5 0V8.75H1.5a.75.75 0 0 1 0-1.5h5.75V1.5a.75.75 0 0 1 1.5 0v5.75h5.75a.75.75 0 0 1 .75.75z"/></svg>
+            </button>
+          </div>
         </div>
 
         {/* Filter chips */}
@@ -171,6 +178,8 @@ export default function Sidebar() {
           ))}
         </div>
       </div>
+
+      {showAI && <AIPlaylistGenerator onClose={() => setShowAI(false)} />}
     </div>
   )
 }
