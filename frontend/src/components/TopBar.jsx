@@ -83,9 +83,9 @@ export default function TopBar({ scrollRef }) {
             fontSize: 13,
             fontWeight: 600,
           }}>
-            {user?.username?.[0]?.toUpperCase() || 'U'}
+            {user?.display_name?.[0]?.toUpperCase() || 'U'}
           </div>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{user?.username}</span>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>{user?.display_name}</span>
           <span style={{ fontSize: 10 }}>&#9660;</span>
         </button>
         {dropdownOpen && (

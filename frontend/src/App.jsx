@@ -22,6 +22,12 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/login" />
 }
 
+function PublicRoute({ children }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingScreen />
+  return user ? <Navigate to="/" /> : children
+}
+
 function LoadingScreen() {
   return (
     <div style={{
@@ -135,7 +141,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <Routes>
-            <Route path="/login" element={<Login />} />
+            <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
             <Route
               path="/*"
               element={
