@@ -33,7 +33,7 @@ class UserRepo:
             "email": email,
             "password": generate_password_hash(password, method="pbkdf2:sha256"),
             "display_name": display_name,
-            "created_at": datetime.datetime.now(datetime.UTC),
+            "created_at": datetime.datetime.utcnow(),
         }
         result = UserRepo.collection().insert_one(user)
         user["_id"] = result.inserted_id

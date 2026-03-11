@@ -3,6 +3,7 @@ import mongomock
 from unittest.mock import patch
 from app import create_app
 from app.config import TestConfig
+from app.utils.rate_limit import reset_rate_limits
 
 
 @pytest.fixture(autouse=True)
@@ -24,12 +25,25 @@ def client(app):
     return app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    """Reset rate limits between tests."""
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
+
+
+def register_user(client, email="test@example.com", password="password123", display_name=None):
+    """Helper to register a user and return the response."""
+    data = {"email": email, "password": password}
+    if display_name:
+        data["display_name"] = display_name
+    return client.post("/api/auth/register", json=data)
+
+
 @pytest.fixture
 def auth_token(client):
-    response = client.post(
-        "/api/auth/login",
-        json={"username": "admin", "password": "admin"},
-    )
+    response = register_user(client)
     return response.get_json()["token"]
 
 

@@ -51,7 +51,7 @@ class AuthService:
                 "user_id": str(user["_id"]),
                 "email": user["email"],
                 "display_name": user.get("display_name", ""),
-                "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7),
+                "exp": datetime.datetime.utcnow() + datetime.timedelta(days=7),
             },
             current_app.config["JWT_SECRET"],
             algorithm="HS256",
