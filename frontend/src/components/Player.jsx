@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext'
 export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, showNowPlaying }) {
   const {
     currentSong, isPlaying, currentTime, duration, volume,
-    shuffle, repeat, togglePlay, next, prev, seek, setVolume,
+    shuffle, repeat, error, togglePlay, next, prev, seek, setVolume,
     toggleShuffle, toggleRepeat,
   } = usePlayer()
   const { showToast } = useToast()
@@ -80,10 +80,13 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
                 {currentSong.title}
               </div>
               <div
-                style={styles.songArtist}
-                onClick={() => navigate(`/artist/${encodeURIComponent(currentSong.artist)}`)}
+                style={{
+                  ...styles.songArtist,
+                  ...(error ? { color: '#f15e6c' } : {}),
+                }}
+                onClick={() => !error && navigate(`/artist/${encodeURIComponent(currentSong.artist)}`)}
               >
-                {currentSong.artist}
+                {error || currentSong.artist}
               </div>
             </div>
             <button onClick={handleLike} style={{
@@ -99,7 +102,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
           </>
         ) : (
           <div style={styles.meta}>
-            <div style={styles.songArtist}>Not playing</div>
+            <div style={styles.songArtist}>{error || 'Not playing'}</div>
           </div>
         )}
       </div>
@@ -150,6 +153,7 @@ export default function Player({ onToggleQueue, showQueue, onToggleNowPlaying, s
             onMouseEnter={() => setHoverProgress(true)}
             onMouseLeave={() => setHoverProgress(false)}
             onClick={(e) => {
+              if (!duration || !isFinite(duration)) return
               const rect = e.currentTarget.getBoundingClientRect()
               const pct = (e.clientX - rect.left) / rect.width
               seek(pct * duration)

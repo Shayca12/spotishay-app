@@ -38,9 +38,43 @@ def stream(song_id):
     if not song:
         return jsonify({"error": "Song not found"}), 404
 
-    directory = os.path.dirname(song["filepath"])
+    filepath = song["filepath"]
+    if not os.path.isfile(filepath):
+        return jsonify({"error": "Audio file not found"}), 404
+
+    file_size = os.path.getsize(filepath)
+    range_header = request.headers.get("Range")
+
+    if range_header:
+        # Parse Range: bytes=start-end
+        byte_range = range_header.replace("bytes=", "").split("-")
+        start = int(byte_range[0])
+        end = int(byte_range[1]) if byte_range[1] else file_size - 1
+        end = min(end, file_size - 1)
+        length = end - start + 1
+
+        with open(filepath, "rb") as f:
+            f.seek(start)
+            data = f.read(length)
+
+        from flask import Response
+        response = Response(
+            data,
+            status=206,
+            mimetype="audio/mpeg",
+            direct_passthrough=True,
+        )
+        response.headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+        response.headers["Accept-Ranges"] = "bytes"
+        response.headers["Content-Length"] = length
+        return response
+
+    directory = os.path.dirname(filepath)
     filename = song["filename"]
-    return send_from_directory(directory, filename, mimetype="audio/mpeg")
+    response = send_from_directory(directory, filename, mimetype="audio/mpeg")
+    response.headers["Accept-Ranges"] = "bytes"
+    response.headers["Content-Length"] = file_size
+    return response
 
 
 @songs_bp.route("/<song_id>/like", methods=["POST"])
