@@ -37,7 +37,6 @@ export default function CardRow({ title, children, onShowAll }) {
         )}
       </div>
       <div
-        ref={scrollRef}
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
