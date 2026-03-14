@@ -1,4 +1,5 @@
 import logging
+import requests as http_requests
 from flask import Blueprint, request, jsonify
 from app.features.ai_service import AIService
 from app.features.spotify_service import SpotifyService
@@ -58,6 +59,12 @@ def generate_playlist():
 
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
+    except http_requests.exceptions.HTTPError as e:
+        if e.response is not None and e.response.status_code == 429:
+            logger.warning("Gemini rate limit exceeded after retries: %s", e)
+            return jsonify({"error": "AI service is busy, please try again in a moment"}), 429
+        logger.error("AI playlist generation failed: %s", e)
+        return jsonify({"error": "Failed to generate playlist"}), 500
     except Exception as e:
         logger.error("AI playlist generation failed: %s", e)
         return jsonify({"error": "Failed to generate playlist"}), 500
