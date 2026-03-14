@@ -1,9 +1,13 @@
 import json
 import logging
+import time
 import requests
 from flask import current_app
 
 logger = logging.getLogger(__name__)
+
+MAX_RETRIES = 3
+RETRY_DELAYS = [2, 5, 10]
 
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
@@ -53,11 +57,20 @@ class AIService:
             },
         }
 
-        resp = requests.post(
-            f"{GEMINI_API_URL}?key={api_key}",
-            json=payload,
-            timeout=15,
-        )
+        resp = None
+        for attempt in range(MAX_RETRIES):
+            resp = requests.post(
+                f"{GEMINI_API_URL}?key={api_key}",
+                json=payload,
+                timeout=30,
+            )
+            if resp.status_code == 429 and attempt < MAX_RETRIES - 1:
+                delay = RETRY_DELAYS[attempt]
+                logger.warning("Gemini rate limited, retrying in %ds (attempt %d/%d)", delay, attempt + 1, MAX_RETRIES)
+                time.sleep(delay)
+                continue
+            break
+
         resp.raise_for_status()
 
         data = resp.json()
