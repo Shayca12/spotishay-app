@@ -1,3 +1,5 @@
+import groovy.json.JsonOutput
+
 pipeline {
   agent {
     kubernetes {
@@ -33,6 +35,7 @@ spec:
   options {
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
+    timeout(time: 30, unit: 'MINUTES')
   }
 
   environment {
@@ -40,12 +43,24 @@ spec:
     CHART_DIR      = "helm/spotishay"
     BACKEND_DIR    = "backend"
     FRONTEND_DIR   = "frontend"
-    EMAIL_TO       = "shayca6@gmail.com"   // <-- פה לשנות מייל אם תרצה
+    EMAIL_TO       = "shayca6@gmail.com"
   }
 
   stages {
     stage('Checkout') {
-      steps { checkout scm }
+      steps {
+        checkout scm
+        script {
+          env.GIT_SHA_SHORT  = sh(script: "git rev-parse --short=7 HEAD", returnStdout: true).trim()
+          env.COMMIT_SUBJECT = sh(script: "git log -1 --pretty=%s", returnStdout: true).trim()
+          env.SAFE_BRANCH    = (env.BRANCH_NAME ?: "unknown").replaceAll('[^a-zA-Z0-9_.-]', '-')
+          env.IMAGE_TAG      = "feature-${env.SAFE_BRANCH}-${env.BUILD_NUMBER}"
+
+          echo "GIT_SHA_SHORT=${env.GIT_SHA_SHORT}"
+          echo "COMMIT_SUBJECT=${env.COMMIT_SUBJECT}"
+          echo "IMAGE_TAG=${env.IMAGE_TAG}"
+        }
+      }
     }
 
     stage('Unit Tests (pytest)') {
@@ -64,10 +79,6 @@ spec:
     }
 
     stage('Build Docker Images (no push)') {
-      environment {
-        SAFE_BRANCH = "${env.BRANCH_NAME.replaceAll('[^a-zA-Z0-9_.-]', '-')}"
-        IMAGE_TAG   = "${SAFE_BRANCH}-${env.GIT_COMMIT.take(7)}"
-      }
       steps {
         container('docker') {
           sh '''
@@ -98,64 +109,38 @@ spec:
   }
 
   post {
-    failure {
+    always {
       script {
-        // Discord (don't fail build if Discord fails)
-        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
-          sh '''
-            set +e
-            cat > payload.json <<'JSON'
-{
-  "content": "❌ FEATURE CI FAILED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nCommit: ${GIT_COMMIT}\\nURL: ${BUILD_URL}"
-}
-JSON
-            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
-            exit 0
-          '''
-        }
+        def result = currentBuild.currentResult ?: 'SUCCESS'
+        def emoji  = (result == 'SUCCESS') ? '✅' : '❌'
 
-        // Email (don't fail build if mail fails)
+        def msg = """${emoji} FEATURE CI ${result}
+Job: ${env.JOB_NAME} #${env.BUILD_NUMBER}
+Branch: ${env.BRANCH_NAME}
+Commit: ${env.GIT_SHA_SHORT}
+Commit Subject: ${env.COMMIT_SUBJECT}
+Image Tag: ${env.IMAGE_TAG}
+URL: ${env.BUILD_URL}""".stripIndent().trim()
+
         catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
-          emailext(
-            to: "${EMAIL_TO}",
-            subject: "❌ Jenkins FEATURE CI FAILED - ${JOB_NAME} #${BUILD_NUMBER}",
-            body: """Build FAILED
-Job: ${JOB_NAME}
-Build: #${BUILD_NUMBER}
-Branch: ${BRANCH_NAME}
-Commit: ${GIT_COMMIT}
-URL: ${BUILD_URL}
-"""
-          )
-        }
-      }
-    }
-
-    fixed {
-      script {
-        withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
-          sh '''
-            set +e
-            cat > payload.json <<'JSON'
-{
-  "content": "✅ FEATURE CI FIXED\\nJob: ${JOB_NAME} #${BUILD_NUMBER}\\nBranch: ${BRANCH_NAME}\\nURL: ${BUILD_URL}"
-}
-JSON
-            curl -sS -H "Content-Type: application/json" -X POST --data @payload.json "$DISCORD_WEBHOOK" >/dev/null 2>&1
-            exit 0
-          '''
+          withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+            writeFile file: 'payload.json', text: JsonOutput.toJson([content: msg])
+            sh '''
+              set +e
+              curl -sS -H "Content-Type: application/json" \
+                -X POST \
+                --data @payload.json \
+                "$DISCORD_WEBHOOK" >/dev/null 2>&1
+              exit 0
+            '''
+          }
         }
 
         catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
           emailext(
             to: "${EMAIL_TO}",
-            subject: "✅ Jenkins FEATURE CI FIXED - ${JOB_NAME} #${BUILD_NUMBER}",
-            body: """Build FIXED
-Job: ${JOB_NAME}
-Build: #${BUILD_NUMBER}
-Branch: ${BRANCH_NAME}
-URL: ${BUILD_URL}
-"""
+            subject: "${emoji} FEATURE CI ${result} - ${JOB_NAME} #${BUILD_NUMBER}",
+            body: msg
           )
         }
       }
