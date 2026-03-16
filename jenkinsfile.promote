@@ -1,3 +1,5 @@
+import groovy.json.JsonOutput
+
 pipeline {
   agent {
     kubernetes {
@@ -22,11 +24,12 @@ spec:
 
   parameters {
     choice(name: "ENV", choices: ["qa", "prod"], description: "Which environment to promote?")
-    string(name: "TAG", defaultValue: "", description: "Image tag to deploy (e.g. main-2299a4c)")
+    string(name: "TAG", defaultValue: "", description: "Image tag to deploy (e.g. main-123)")
   }
 
   environment {
     GITOPS_REPO = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
+    EMAIL_TO    = "shayca6@gmail.com"
   }
 
   stages {
@@ -36,12 +39,16 @@ spec:
         script {
           def tag = params.TAG?.trim()
           if (!tag) {
-            error("TAG is required (example: main-2299a4c)")
+            error("TAG is required (example: main-123)")
           }
           if (!(params.ENV in ["qa", "prod"])) {
             error("ENV must be qa or prod")
           }
-          echo "Promote request: ENV=${params.ENV} TAG=${tag}"
+
+          env.PROMOTE_ENV = params.ENV
+          env.PROMOTE_TAG = tag
+
+          echo "Promote request: ENV=${env.PROMOTE_ENV} TAG=${env.PROMOTE_TAG}"
         }
       }
     }
@@ -54,9 +61,8 @@ spec:
               set -euo pipefail
               export DEBIAN_FRONTEND=noninteractive
 
-              # python:slim מגיע בלי git
-              apt-get update -y
-              apt-get install -y git ca-certificates
+              apt-get update -y >/dev/null
+              apt-get install -y git ca-certificates >/dev/null
 
               rm -rf gitops
               GITOPS_NO_PROTO="${GITOPS_REPO#https://}"
@@ -66,23 +72,24 @@ spec:
               git config user.name  "jenkins"
               git config user.email "jenkins@local"
 
-              # לבחור values לפי ENV (פרמטר של ג'נקינס)
-              if [ "${ENV}" = "qa" ]; then
+              if [ "${PROMOTE_ENV}" = "qa" ]; then
                 export VALUES_PATH="infra/argocd/apps/spotishay/qa/values.yaml"
               else
                 export VALUES_PATH="infra/argocd/apps/spotishay/prod/values.yaml"
               fi
 
-              echo "Updating ${VALUES_PATH} => TAG=${TAG}"
+              echo "Updating ${VALUES_PATH} => TAG=${PROMOTE_TAG}"
 
               python - << 'PY'
 import os, sys, subprocess
+
 values_path = os.environ["VALUES_PATH"]
-tag = os.environ["TAG"].strip()
+tag = os.environ["PROMOTE_TAG"].strip()
 
 subprocess.check_call(
     [sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"],
-    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL
 )
 
 import yaml
@@ -100,19 +107,27 @@ data["image"]["frontend"]["tag"] = tag
 with open(values_path, "w") as f:
     yaml.safe_dump(data, f, sort_keys=False)
 
-print(f"✅ Updated {values_path} => backend/front tag={tag}")
+print(f"Updated {values_path} => backend/front tag={tag}")
 PY
 
-              git status --porcelain
               git add "${VALUES_PATH}"
 
-              # בלי bash: נעשה uppercase עם tr
-              ENV_UPPER="$(echo "$ENV" | tr '[:lower:]' '[:upper:]')"
+              if git diff --cached --quiet; then
+                echo "No changes to commit"
+                exit 0
+              fi
 
-              # אם אין שינוי – לא להפיל בילד
-              git commit -m "${ENV_UPPER}: promote to ${TAG}" || echo "No changes to commit"
+              ENV_UPPER="$(echo "${PROMOTE_ENV}" | tr '[:lower:]' '[:upper:]')"
+              git commit -m "${ENV_UPPER}: promote to ${PROMOTE_TAG}"
 
-              git push origin main
+              for i in 1 2 3; do
+                git pull --rebase origin main && git push origin HEAD:main && exit 0
+                echo "Push attempt $i failed, retrying..."
+                sleep 2
+              done
+
+              echo "Failed to push to GitOps after retries"
+              exit 1
             '''
           }
         }
@@ -122,7 +137,38 @@ PY
 
   post {
     always {
-      echo "Jenkinsfile.promote finished."
+      script {
+        def result = currentBuild.currentResult ?: 'SUCCESS'
+        def emoji  = (result == 'SUCCESS') ? '✅' : '❌'
+
+        def msg = """${emoji} PROMOTE ${result}
+Job: ${env.JOB_NAME} #${env.BUILD_NUMBER}
+Target Environment: ${env.PROMOTE_ENV ?: params.ENV}
+Image Tag: ${env.PROMOTE_TAG ?: params.TAG}
+URL: ${env.BUILD_URL}""".stripIndent().trim()
+
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+            writeFile file: 'payload.json', text: JsonOutput.toJson([content: msg])
+            sh '''
+              set +e
+              curl -sS -H "Content-Type: application/json" \
+                -X POST \
+                --data @payload.json \
+                "$DISCORD_WEBHOOK" >/dev/null 2>&1
+              exit 0
+            '''
+          }
+        }
+
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          emailext(
+            to: "${EMAIL_TO}",
+            subject: "${emoji} PROMOTE ${result} - ${JOB_NAME} #${BUILD_NUMBER}",
+            body: msg
+          )
+        }
+      }
     }
   }
 }

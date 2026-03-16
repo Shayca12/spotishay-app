@@ -1,3 +1,5 @@
+import groovy.json.JsonOutput
+
 pipeline {
   agent {
     kubernetes {
@@ -26,17 +28,16 @@ spec:
   }
 
   environment {
-    // DockerHub
     BACKEND_IMAGE  = "shayca6/spotishay-backend"
     FRONTEND_IMAGE = "shayca6/spotishay-frontend"
 
-    // GitOps
     GITOPS_REPO       = "https://gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git"
     GITOPS_VALUES_DEV = "infra/argocd/apps/spotishay/dev/values.yaml"
 
-    // Git identity for commits
     GIT_AUTHOR_NAME  = "jenkins"
     GIT_AUTHOR_EMAIL = "jenkins@local"
+
+    EMAIL_TO = "shayca6@gmail.com"
   }
 
   options {
@@ -50,15 +51,13 @@ spec:
     stage("Checkout") {
       steps {
         checkout scm
-        sh "git rev-parse --short=7 HEAD"
-      }
-    }
-
-    stage("Compute Tag") {
-      steps {
         script {
-          def shortSha = sh(script: "git rev-parse --short=7 HEAD", returnStdout: true).trim()
-          env.IMAGE_TAG = "main-${shortSha}"
+          env.GIT_SHA_SHORT  = sh(script: "git rev-parse --short=7 HEAD", returnStdout: true).trim()
+          env.COMMIT_SUBJECT = sh(script: "git log -1 --pretty=%s", returnStdout: true).trim()
+          env.IMAGE_TAG      = "main-${env.BUILD_NUMBER}"
+
+          echo "GIT_SHA_SHORT=${env.GIT_SHA_SHORT}"
+          echo "COMMIT_SUBJECT=${env.COMMIT_SUBJECT}"
           echo "IMAGE_TAG=${env.IMAGE_TAG}"
         }
       }
@@ -103,12 +102,6 @@ spec:
 
               docker push ${BACKEND_IMAGE}:${IMAGE_TAG}
               docker push ${FRONTEND_IMAGE}:${IMAGE_TAG}
-
-              # אם אתה רוצה גם latest - תפתח את זה
-              # docker tag ${BACKEND_IMAGE}:${IMAGE_TAG} ${BACKEND_IMAGE}:latest
-              # docker tag ${FRONTEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:latest
-              # docker push ${BACKEND_IMAGE}:latest
-              # docker push ${FRONTEND_IMAGE}:latest
             '''
           }
         }
@@ -120,27 +113,32 @@ spec:
         container("python") {
           withCredentials([usernamePassword(credentialsId: "gitlab-creds", usernameVariable: "GL_USER", passwordVariable: "GL_PASS")]) {
             sh '''
-              set -e
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
 
-              # Install git (python:slim doesn't include it)
               apt-get update -y >/dev/null
-              apt-get install -y git >/dev/null
+              apt-get install -y git ca-certificates >/dev/null
 
               rm -rf gitops
-              git clone "https://${GL_USER}:${GL_PASS}@gitlab.com/sela-1119/students/shayca6/final-project/spotishay-gitops.git" gitops
+              GITOPS_NO_PROTO="${GITOPS_REPO#https://}"
+              git clone "https://${GL_USER}:${GL_PASS}@${GITOPS_NO_PROTO}" gitops
               cd gitops
 
               git config user.name  "${GIT_AUTHOR_NAME}"
               git config user.email "${GIT_AUTHOR_EMAIL}"
 
-              # Update values.yaml tags (backend + frontend)
               python - << 'PY'
 import os, sys, subprocess
 
 values_path = os.environ["GITOPS_VALUES_DEV"]
 tag = os.environ["IMAGE_TAG"]
 
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"], stdout=subprocess.DEVNULL)
+subprocess.check_call(
+    [sys.executable, "-m", "pip", "install", "--no-cache-dir", "pyyaml==6.0.2"],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL
+)
+
 import yaml
 
 with open(values_path, "r") as f:
@@ -159,14 +157,23 @@ with open(values_path, "w") as f:
 print(f"Updated {values_path} => backend/front tag={tag}")
 PY
 
-              git status --porcelain
-
               git add "${GITOPS_VALUES_DEV}"
 
-              # אם אין שינוי - לא יפיל את הבילד
-              git commit -m "DEV: bump images to ${IMAGE_TAG}" || echo "No changes to commit"
+              if git diff --cached --quiet; then
+                echo "No changes to commit"
+                exit 0
+              fi
 
-              git push origin main
+              git commit -m "DEV: bump images to ${IMAGE_TAG}"
+
+              for i in 1 2 3; do
+                git pull --rebase origin main && git push origin HEAD:main && exit 0
+                echo "Push attempt $i failed, retrying..."
+                sleep 2
+              done
+
+              echo "Failed to push to GitOps after retries"
+              exit 1
             '''
           }
         }
@@ -176,7 +183,41 @@ PY
 
   post {
     always {
-      echo "Jenkinsfile.main finished."
+      script {
+        def result = currentBuild.currentResult ?: 'SUCCESS'
+        def emoji  = (result == 'SUCCESS') ? '✅' : '❌'
+
+        def msg = """${emoji} MAIN CI ${result}
+Job: ${env.JOB_NAME} #${env.BUILD_NUMBER}
+Branch: ${env.BRANCH_NAME}
+Commit: ${env.GIT_SHA_SHORT}
+Commit Subject: ${env.COMMIT_SUBJECT}
+Image Tag: ${env.IMAGE_TAG}
+GitOps File: ${env.GITOPS_VALUES_DEV}
+URL: ${env.BUILD_URL}""".stripIndent().trim()
+
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          withCredentials([string(credentialsId: 'discord-webhook', variable: 'DISCORD_WEBHOOK')]) {
+            writeFile file: 'payload.json', text: JsonOutput.toJson([content: msg])
+            sh '''
+              set +e
+              curl -sS -H "Content-Type: application/json" \
+                -X POST \
+                --data @payload.json \
+                "$DISCORD_WEBHOOK" >/dev/null 2>&1
+              exit 0
+            '''
+          }
+        }
+
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          emailext(
+            to: "${EMAIL_TO}",
+            subject: "${emoji} MAIN CI ${result} - ${JOB_NAME} #${BUILD_NUMBER}",
+            body: msg
+          )
+        }
+      }
     }
   }
 }
