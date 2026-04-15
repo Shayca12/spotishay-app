@@ -1,37 +1,66 @@
-# SpotiShay Helm Chart (DEV / QA / PROD)
+# SpotiShay Helm Chart
 
-המסמך הזה מתאר איך לפרוס את אפליקציית **SpotiShay** (Frontend + Backend) באמצעות **Helm** על Kubernetes (Docker Desktop),
-ב־3 סביבות: **dev**, **qa**, **prod**.
+This chart deploys the **SpotiShay** full-stack application (Backend + Frontend) on Kubernetes using Helm.  
+It supports three environments: **dev**, **qa**, and **prod**.
 
-> ריפו: `spotishay-app`  
-> מיקום ה־chart: `helm/spotishay`
-
----
-
-## מה נפרס בקלאסטר?
-
-- **Backend** (Flask) – `Deployment` + `Service` (ClusterIP)
-- **Frontend** (Nginx serving static app) – `Deployment` + `Service` (ClusterIP)
-- **Ingress** (Ingress-NGINX) – חשיפה ב־HTTP לפי host לכל סביבה
-- **Backend alias service** בשם `backend` – כדי שה־Frontend (Nginx upstream) יוכל להפנות ל־`backend` בלי לשבור DNS
-- **Secret** לכל סביבה: `mongodb-credentials` עם משתנה `MONGO_URI`
+> **Repo:** `spotishay-app`  
+> **Chart path:** `helm/spotishay`
 
 ---
 
-## דרישות מקדימות
+## Architecture
 
-1. Kubernetes (Docker Desktop) פעיל
-2. Ingress-NGINX מותקן
-3. MongoDB מותקן (בריפו התשתיות אצלך, namespace `database`)
-4. images קיימים ב־Docker Hub (או registry אחר):
-   - `shayca6/spotishay-backend:<tag>`
-   - `shayca6/spotishay-frontend:<tag>`
+```
+                          ┌─────────────────────────────────┐
+                          │         Kubernetes Cluster       │
+                          │                                  │
+  Browser ──► Ingress-NGINX ──► Frontend (Nginx)            │
+                          │          │                       │
+                          │          │ /api/*  upstream      │
+                          │          ▼                       │
+                          │    Service: "backend"            │
+                          │          │                       │
+                          │          ▼                       │
+                          │    Backend (Flask)               │
+                          │          │                       │
+                          │          ▼                       │
+                          │  mongodb.database.svc (ClusterIP)│
+                          └─────────────────────────────────┘
+```
 
 ---
 
-## Namespace לכל סביבה
+## What Gets Deployed
 
-ודא שיש namespaces:
+| Resource | Description |
+|---|---|
+| `Deployment` (backend) | Flask API server |
+| `Deployment` (frontend) | Nginx serving the static React app |
+| `Service` (backend) | ClusterIP on port 5000 |
+| `Service` (frontend) | ClusterIP on port 80 |
+| `Service` (backend-alias) | ClusterIP named `backend` — required by Nginx upstream |
+| `Ingress` | NGINX Ingress rule per environment host |
+| `Secret` (mongodb) | References existing `mongodb-credentials` secret |
+| `Secret` (app) | References existing `spotishay-app-secrets` secret |
+| `ServiceMonitor` | Exposes backend metrics to Prometheus |
+
+---
+
+## Prerequisites
+
+- Kubernetes cluster running (Docker Desktop)
+- [Ingress-NGINX](https://kubernetes.github.io/ingress-nginx/) installed
+- MongoDB deployed in namespace `database` (see `spotishay-gitops/infra/mongodb`)
+- Docker Hub images available:
+  - `shayca6/spotishay-backend:<tag>`
+  - `shayca6/spotishay-frontend:<tag>`
+- Helm 3.x installed
+
+---
+
+## Namespaces
+
+Create the three environment namespaces:
 
 ```bash
 kubectl create namespace dev  --dry-run=client -o yaml | kubectl apply -f -
@@ -41,69 +70,160 @@ kubectl create namespace prod --dry-run=client -o yaml | kubectl apply -f -
 
 ---
 
-## Secret: MongoDB credentials (לכל סביבה)
+## Secrets Setup
 
-ה־Backend משתמש ב־`MONGO_URI` מתוך Secret בשם `mongodb-credentials`.
+### MongoDB credentials
 
-דוגמה (DEV) – עדכן לפי הערכים שלך אם השתנו:
+The Backend reads `MONGO_URI` from a Kubernetes Secret named `mongodb-credentials`.  
+Create it in each namespace:
 
 ```bash
-kubectl -n dev delete secret mongodb-credentials 2>/dev/null || true
-kubectl -n dev create secret generic mongodb-credentials   --from-literal=MONGO_URI="mongodb://spotiuser:spotipass123@mongodb.database.svc.cluster.local:27017/spotishay?authSource=spotishaydb"   --dry-run=client -o yaml | kubectl apply -f -
+# DEV
+kubectl -n dev create secret generic mongodb-credentials \
+  --from-literal=MONGO_URI="mongodb://spotiuser:<PASSWORD>@mongodb.database.svc.cluster.local:27017/spotishay?authSource=spotishaydb" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+# QA
+kubectl -n qa create secret generic mongodb-credentials \
+  --from-literal=MONGO_URI="mongodb://spotiuser:<PASSWORD>@mongodb.database.svc.cluster.local:27017/spotishay?authSource=spotishaydb" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+# PROD
+kubectl -n prod create secret generic mongodb-credentials \
+  --from-literal=MONGO_URI="mongodb://spotiuser:<PASSWORD>@mongodb.database.svc.cluster.local:27017/spotishay?authSource=spotishaydb" \
+  --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-אותו דבר ל־QA/PROD (רק לשנות namespace ל־`qa` / `prod`).
+> The database name in the URI is `spotishay`.
 
-> הערה: במהלך הדיבוג גילינו שהאפליקציה עובדת מול DB בשם `spotishay`.
-> לכן ה־URI מצביע ל־`/spotishay`.  
-> אם בקוד שלך זה משתנה בעתיד – עדכן את ה־URI בהתאם.
+### Application secrets
+
+The Backend also reads JWT and Spotify/Gemini API keys from a Secret named `spotishay-app-secrets`:
+
+```bash
+kubectl -n dev create secret generic spotishay-app-secrets \
+  --from-literal=JWT_SECRET="<jwt_secret>" \
+  --from-literal=SPOTIFY_CLIENT_ID="<spotify_client_id>" \
+  --from-literal=SPOTIFY_CLIENT_SECRET="<spotify_client_secret>" \
+  --from-literal=GEMINI_API_KEY="<gemini_api_key>" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Repeat for `qa` and `prod` namespaces.
 
 ---
 
-## Ingress Hosts (גישה דרך דפדפן)
+## Ingress Hosts
 
-ב־values של כל סביבה יש host שונה. דוגמה מומלצת:
+Each environment exposes a different host via Ingress:
 
-- DEV: `app-dev.local`
-- QA:  `app-qa.local`
-- PROD:`app-prod.local`
+| Environment | Host |
+|---|---|
+| dev | `app-dev.local` |
+| qa | `app-qa.local` |
+| prod | `app.local` |
 
-הוספה ל־hosts (Windows):  
-`C:\Windows\System32\drivers\etc\hosts`
+Add to `C:\Windows\System32\drivers\etc\hosts`:
 
 ```text
-127.0.0.1 app-dev.local
-127.0.0.1 app-qa.local
-127.0.0.1 app-prod.local
+127.0.0.1  app-dev.local
+127.0.0.1  app-qa.local
+127.0.0.1  app.local
 ```
 
 ---
 
-## התקנה / שדרוג עם Helm
+## Install / Upgrade
 
 ### DEV
 
 ```bash
-helm upgrade --install spotishay-dev helm/spotishay -n dev -f helm/spotishay/values-dev.yaml
+helm upgrade --install spotishay-dev helm/spotishay \
+  -n dev \
+  -f helm/spotishay/values-dev.yaml
 ```
 
 ### QA
 
 ```bash
-helm upgrade --install spotishay-qa helm/spotishay -n qa -f helm/spotishay/values-qa.yaml
+helm upgrade --install spotishay-qa helm/spotishay \
+  -n qa \
+  -f helm/spotishay/values-qa.yaml
 ```
 
 ### PROD
 
 ```bash
-helm upgrade --install spotishay-prod helm/spotishay -n prod -f helm/spotishay/values-prod.yaml
+helm upgrade --install spotishay-prod helm/spotishay \
+  -n prod \
+  -f helm/spotishay/values-prod.yaml
 ```
 
 ---
 
-## בדיקות מהירות
+## Values Structure
 
-### סטטוס pods
+The chart uses a base `values.yaml` overridden by environment-specific files:
+
+```
+helm/spotishay/
+├── Chart.yaml
+├── values.yaml          # base defaults
+├── values-dev.yaml      # dev overrides (image tags, resources, host)
+├── values-qa.yaml       # qa overrides
+├── values-prod.yaml     # prod overrides
+└── templates/
+    ├── backend-deployment.yaml
+    ├── backend-service.yaml
+    ├── backend-alias-service.yaml   # Service named "backend" for Nginx upstream
+    ├── backend-servicemonitor.yaml  # Prometheus ServiceMonitor
+    ├── frontend-deployment.yaml
+    ├── frontend-service.yaml
+    ├── ingress.yaml
+    ├── secret-mongodb.yaml
+    └── secret-app.yaml
+```
+
+Key values per environment:
+
+```yaml
+namespace: dev          # target namespace
+image:
+  backend:
+    repository: shayca6/spotishay-backend
+    tag: main-d9f5563   # updated by Jenkins CI on each build
+  frontend:
+    repository: shayca6/spotishay-frontend
+    tag: main-d9f5563
+ingress:
+  enabled: true
+  host: app-dev.local
+resources:
+  backend:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+  frontend:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 300m, memory: 256Mi }
+```
+
+---
+
+## GitOps Deployment (ArgoCD)
+
+In production flow, image tags are **not set manually**. Jenkins CI builds the image, updates `values.yaml` in `spotishay-gitops`, and ArgoCD picks up the change automatically.
+
+ArgoCD Application manifest: `spotishay-gitops/infra/argocd/apps/spotishay/<env>/application.yaml`
+
+The Application uses a **multi-source** pattern:
+- **Source 1**: `spotishay-app` repo — Helm chart at `helm/spotishay`
+- **Source 2**: `spotishay-gitops` repo — environment `values.yaml` files
+
+---
+
+## Verification
+
+### Pod status
 
 ```bash
 kubectl get pods -n dev
@@ -119,33 +239,41 @@ kubectl get ingress -n qa
 kubectl get ingress -n prod
 ```
 
-### Services (כולל alias בשם backend)
+### Services (verify backend alias exists)
 
 ```bash
 kubectl get svc -n dev
-kubectl get svc -n qa
-kubectl get svc -n prod
 ```
 
-צריך לראות Service בשם `backend` בכל סביבה.
+Expected: services named `spotishay-dev-backend`, `spotishay-dev-frontend`, and `backend` (alias).
+
+### Backend health
+
+```bash
+curl http://app-dev.local/healthz
+# Expected: {"status": "ok"}
+```
+
+### ServiceMonitor (Prometheus)
+
+```bash
+kubectl get servicemonitor -n dev
+```
 
 ---
 
-## נקודות דיבוג חשובות (מה שלמדנו בדרך)
+## Troubleshooting
 
-### 1) Pod Running אבל 0/1 Ready
-בדרך כלל זה readinessProbe לא נכון.  
-ב־Backend ה־health endpoint הוא `/healthz`, אז readinessProbe חייב להיות `/healthz` (ולא `/health`).
-
-### 2) Frontend CrashLoop – upstream "backend"
-אם ה־Frontend קורס עם:
-`host not found in upstream "backend"`
-זה אומר שחסר Service בשם `backend`.  
-הפתרון: `backend-alias-service.yaml` בתוך ה־chart.
+| Symptom | Cause | Fix |
+|---|---|---|
+| Backend pod `0/1 Ready` | readinessProbe failing | Health endpoint is `/healthz`, not `/health` |
+| Frontend `CrashLoopBackOff` — `host not found in upstream "backend"` | Missing alias Service | Verify `backend-alias-service.yaml` is applied |
+| `ImagePullBackOff` | Image tag not found in registry | Check tag exists in Docker Hub |
+| ArgoCD `OutOfSync` | `values.yaml` in gitops repo not updated | Verify Jenkins CI promote stage ran successfully |
 
 ---
 
-## הסרה
+## Uninstall
 
 ```bash
 helm uninstall spotishay-dev  -n dev
@@ -153,38 +281,8 @@ helm uninstall spotishay-qa   -n qa
 helm uninstall spotishay-prod -n prod
 ```
 
-(לא מוחק namespaces ו-secrets אוטומטית)
+> Namespaces and Secrets are **not** deleted automatically.
 
 ---
 
-## מבנה תיקיות מומלץ בריפו
-
-```text
-spotishay-app/
-  helm/
-    spotishay/
-      Chart.yaml
-      values.yaml
-      values-dev.yaml
-      values-qa.yaml
-      values-prod.yaml
-      templates/
-        backend-deployment.yaml
-        backend-service.yaml
-        backend-alias-service.yaml
-        frontend-deployment.yaml
-        frontend-service.yaml
-        ingress.yaml
-  backend/
-  frontend/
-```
-
----
-
-## Next Steps (לפי הסדר שסגרנו)
-
-1) ✅ Commit + Push של כל ה־Helm (כולל values לכל סביבה)  
-2) ✅ ArgoCD GitOps לפריסה מה־Git (repo: `spotishay-gitops`)  
-3) ✅ Monitoring (Prometheus/Grafana) אחרי יציבות פריסה  
-4) ✅ CI עם Jenkins שמייצר tags ומעדכן GitOps
-
+Managed as part of SELA 1119 Final DevOps Project.
