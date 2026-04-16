@@ -109,6 +109,46 @@ spec:
   }
 
   post {
+    success {
+      script {
+        catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
+          withCredentials([string(credentialsId: 'gitlab-token', variable: 'GITLAB_TOKEN')]) {
+            def projectId   = "sela-1119%2Fstudents%2Fshayca6%2Ffinal-project%2Fspotishay-app"
+            def targetBranch = "main"
+            def mrTitle      = "feat: Merge ${env.BRANCH_NAME} → ${targetBranch}"
+            def mrDesc       = "Automated MR created by Jenkins CI\\nBuild: #${env.BUILD_NUMBER}\\nCommit: ${env.GIT_SHA_SHORT}\\n${env.COMMIT_SUBJECT}"
+
+            writeFile file: 'mr_payload.json', text: JsonOutput.toJson([
+              source_branch       : env.BRANCH_NAME,
+              target_branch       : targetBranch,
+              title               : mrTitle,
+              description         : mrDesc,
+              remove_source_branch: false
+            ])
+
+            sh '''
+              set -e
+              RESPONSE=$(curl -sS -w "\\n%{http_code}" \
+                -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+                -H "Content-Type: application/json" \
+                -X POST \
+                --data @mr_payload.json \
+                "https://gitlab.com/api/v4/projects/''' + projectId + '''/merge_requests")
+              HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+              BODY=$(echo "$RESPONSE" | head -1)
+              echo "GitLab MR HTTP status: $HTTP_CODE"
+              echo "GitLab MR response:    $BODY"
+              # 201 = created, 409 = MR already exists — both are OK
+              if [ "$HTTP_CODE" -ne 201 ] && [ "$HTTP_CODE" -ne 409 ]; then
+                echo "ERROR: Failed to create MR (HTTP $HTTP_CODE)"
+                exit 1
+              fi
+            '''
+          }
+        }
+      }
+    }
+
     always {
       script {
         def result = currentBuild.currentResult ?: 'SUCCESS'
