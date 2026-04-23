@@ -142,13 +142,13 @@ spec:
               echo "Create MR status: $HTTP_CODE"
 
               if [ "$HTTP_CODE" -eq 201 ]; then
-                MR_IID=$(echo "$BODY" | python3 -c "import json,sys; print(json.load(sys.stdin)['iid'])")
+                MR_IID=$(echo "$BODY" | grep -o '"iid":[0-9]*' | head -1 | grep -o '[0-9]*')
               elif [ "$HTTP_CODE" -eq 409 ]; then
                 echo "MR already exists, fetching open MR..."
                 MR_IID=$(curl -sS \
                   -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
                   "https://gitlab.com/api/v4/projects/${PROJECT_ID}/merge_requests?source_branch=$BRANCH_NAME&target_branch=main&state=opened" \
-                  | python3 -c "import json,sys; mrs=json.load(sys.stdin); print(mrs[0]['iid'])")
+                  | grep -o '"iid":[0-9]*' | head -1 | grep -o '[0-9]*')
               else
                 echo "ERROR: Failed to create MR (HTTP $HTTP_CODE): $BODY"
                 exit 1
