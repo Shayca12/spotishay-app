@@ -128,21 +128,50 @@ spec:
 
             sh '''
               set -e
+              PROJECT_ID="''' + projectId + '''"
+
+              # Step 1: Create MR
               RESPONSE=$(curl -sS -w "\\n%{http_code}" \
                 -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
                 -H "Content-Type: application/json" \
                 -X POST \
                 --data @mr_payload.json \
-                "https://gitlab.com/api/v4/projects/''' + projectId + '''/merge_requests")
+                "https://gitlab.com/api/v4/projects/${PROJECT_ID}/merge_requests")
               HTTP_CODE=$(echo "$RESPONSE" | tail -1)
               BODY=$(echo "$RESPONSE" | head -1)
-              echo "GitLab MR HTTP status: $HTTP_CODE"
-              echo "GitLab MR response:    $BODY"
-              # 201 = created, 409 = MR already exists — both are OK
-              if [ "$HTTP_CODE" -ne 201 ] && [ "$HTTP_CODE" -ne 409 ]; then
-                echo "ERROR: Failed to create MR (HTTP $HTTP_CODE)"
+              echo "Create MR status: $HTTP_CODE"
+
+              if [ "$HTTP_CODE" -eq 201 ]; then
+                MR_IID=$(echo "$BODY" | python3 -c "import json,sys; print(json.load(sys.stdin)['iid'])")
+              elif [ "$HTTP_CODE" -eq 409 ]; then
+                echo "MR already exists, fetching open MR..."
+                MR_IID=$(curl -sS \
+                  -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+                  "https://gitlab.com/api/v4/projects/${PROJECT_ID}/merge_requests?source_branch=$BRANCH_NAME&target_branch=main&state=opened" \
+                  | python3 -c "import json,sys; mrs=json.load(sys.stdin); print(mrs[0]['iid'])")
+              else
+                echo "ERROR: Failed to create MR (HTTP $HTTP_CODE): $BODY"
                 exit 1
               fi
+
+              echo "MR IID: $MR_IID"
+
+              # Step 2: Merge the MR
+              MERGE_RESPONSE=$(curl -sS -w "\\n%{http_code}" \
+                -H "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+                -X PUT \
+                "https://gitlab.com/api/v4/projects/${PROJECT_ID}/merge_requests/${MR_IID}/merge")
+              MERGE_CODE=$(echo "$MERGE_RESPONSE" | tail -1)
+              MERGE_BODY=$(echo "$MERGE_RESPONSE" | head -1)
+              echo "Merge status: $MERGE_CODE"
+              echo "Merge response: $MERGE_BODY"
+
+              if [ "$MERGE_CODE" -ne 200 ]; then
+                echo "ERROR: Failed to merge MR (HTTP $MERGE_CODE)"
+                exit 1
+              fi
+
+              echo "MR merged successfully into main"
             '''
           }
         }
