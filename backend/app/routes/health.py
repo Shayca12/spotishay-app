@@ -4,4 +4,4 @@ health_bp = Blueprint("health", __name__)
 
 @health_bp.get("/healthz")
 def healthz():
-    return "OK", 200
+    return "OK, shay", 200
