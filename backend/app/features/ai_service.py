@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 MAX_RETRIES = 3
 RETRY_DELAYS = [2, 5, 10]
 
-GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
 SYSTEM_PROMPT = """You are a music expert assistant for a Spotify-like app called SpotiShay.
 When given a mood, theme, activity, or description, suggest exactly 8 songs that match perfectly.
