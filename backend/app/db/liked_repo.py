@@ -8,17 +8,25 @@ class LikedRepo:
         return get_db()["liked_songs"]
 
     @staticmethod
-    def find_all():
-        return list(LikedRepo.collection().find().sort("liked_at", -1))
+    def ensure_indexes():
+        """Create compound unique index on (user_id, song_id)."""
+        LikedRepo.collection().create_index(
+            [("user_id", 1), ("song_id", 1)], unique=True
+        )
 
     @staticmethod
-    def is_liked(song_id):
-        return LikedRepo.collection().find_one({"song_id": song_id}) is not None
+    def find_all(user_id: str) -> list:
+        return list(LikedRepo.collection().find({"user_id": user_id}).sort("liked_at", -1))
 
     @staticmethod
-    def add(song_id, track_data=None):
-        if not LikedRepo.is_liked(song_id):
+    def is_liked(user_id: str, song_id: str) -> bool:
+        return LikedRepo.collection().find_one({"user_id": user_id, "song_id": song_id}) is not None
+
+    @staticmethod
+    def add(user_id: str, song_id: str, track_data=None):
+        if not LikedRepo.is_liked(user_id, song_id):
             doc = {
+                "user_id": user_id,
                 "song_id": song_id,
                 "liked_at": datetime.datetime.utcnow().isoformat(),
             }
@@ -27,16 +35,16 @@ class LikedRepo:
             LikedRepo.collection().insert_one(doc)
 
     @staticmethod
-    def remove(song_id):
-        LikedRepo.collection().delete_one({"song_id": song_id})
+    def remove(user_id: str, song_id: str):
+        LikedRepo.collection().delete_one({"user_id": user_id, "song_id": song_id})
 
     @staticmethod
-    def get_liked_ids():
-        return [doc["song_id"] for doc in LikedRepo.find_all()]
+    def get_liked_ids(user_id: str):
+        return [doc["song_id"] for doc in LikedRepo.find_all(user_id)]
 
     @staticmethod
-    def get_liked_songs():
-        docs = LikedRepo.find_all()
+    def get_liked_songs(user_id: str):
+        docs = LikedRepo.find_all(user_id)
         songs = []
         for doc in docs:
             track = doc.get("track_data")
