@@ -57,27 +57,31 @@ def spotify_artist(artist_id):
 @songs_bp.route("/<song_id>/like", methods=["POST"])
 @jwt_required
 def like_song(song_id):
+    user_id = request.current_user["id"]
     data = request.get_json() or {}
     track_data = data.get("track_data")
-    LikedRepo.add(song_id, track_data)
+    LikedRepo.add(user_id, song_id, track_data)
     return jsonify({"liked": True})
 
 
 @songs_bp.route("/<song_id>/like", methods=["DELETE"])
 @jwt_required
 def unlike_song(song_id):
-    LikedRepo.remove(song_id)
+    user_id = request.current_user["id"]
+    LikedRepo.remove(user_id, song_id)
     return jsonify({"liked": False})
 
 
 @songs_bp.route("/liked", methods=["GET"])
 @jwt_required
 def liked_songs():
-    songs = LikedRepo.get_liked_songs()
+    user_id = request.current_user["id"]
+    songs = LikedRepo.get_liked_songs(user_id)
     return jsonify(songs)
 
 
 @songs_bp.route("/liked/ids", methods=["GET"])
 @jwt_required
 def liked_song_ids():
-    return jsonify(LikedRepo.get_liked_ids())
+    user_id = request.current_user["id"]
+    return jsonify(LikedRepo.get_liked_ids(user_id))
