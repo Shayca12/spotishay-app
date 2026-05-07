@@ -37,14 +37,26 @@ function LoadingScreen() {
       height: '100vh',
       background: '#121212',
       display: 'flex',
+      flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      color: '#1db954',
-      fontSize: 24,
-      fontWeight: 700,
       fontFamily: 'Inter, sans-serif',
+      gap: 16,
     }}>
-      Spotishay
+      <img
+        src="/logo.jpg"
+        alt="SpotiShay"
+        style={{
+          width: 80,
+          height: 80,
+          borderRadius: '50%',
+          objectFit: 'cover',
+          objectPosition: 'center top',
+          border: '2px solid #1db954',
+          boxShadow: '0 0 24px rgba(29,185,84,0.4)',
+        }}
+      />
+      <span style={{ color: '#1db954', fontSize: 24, fontWeight: 700 }}>Spotishay</span>
     </div>
   )
 }
