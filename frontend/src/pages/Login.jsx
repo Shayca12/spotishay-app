@@ -103,7 +103,7 @@ export default function Login() {
             boxShadow: '0 0 20px rgba(29,185,84,0.35)',
           }}
         />
-        <h1 style={styles.logo}>Spotishay</h1>
+        <h1 style={styles.logo}>Spotishay1</h1>
         <p style={styles.subtitle}>
           {isSignUp ? 'Sign up to start listening' : 'Log in to continue'}
         </p>
